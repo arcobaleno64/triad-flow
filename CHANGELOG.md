@@ -5,6 +5,32 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Security
+- **Manifest Bundle Symlink Containment & Snapshot Exec Hardening**:
+  - Enforced `fs.lstatSync` symbolic link rejection and `fs.realpathSync` canonical path containment (CWE-59) in `src/core/manifest-bundle.mjs` across bundle artifacts, `audit-receipt.json`, and `summary.md`, backed by regression tests in `tests/manifest-bundle.test.mjs`.
+  - Replaced shell-interpolated `execSync` calls with argument-array `execFileSync` invocations in `scripts/generate-working-tree-snapshot.mjs`.
+
+## [2.12.0] - 2026-11-11
+
+### Added
+- **Four-Pillar v2.12 Architecture & RFC Specifications (`RFC-028-01` through `RFC-028-04`)**:
+  - **Hot-Reuse Container Sandbox Pool** (`src/core/sandbox-pool.mjs`): Warm language container pool with `ContainerOrphanReconciler`, workspace scrubbing, `--sandbox=pool` CLI integration, and crash-recovery lifecycle cleanup.
+  - **Distributed Swarm Orchestrator** (`src/core/swarm-orchestrator.mjs`): Dependency-aware partitioning, HMAC-SHA256 and Ed25519 cryptographic intermediate receipts, physical proof quorum enforcement, and fail-closed uninspected chunk tracking.
+  - **Active PoC Synthesizer** (`src/core/poc-synthesizer.mjs`): Executable pre-patch / post-patch differential verification (`executeHarnessSync`, `verifyDifferentialSync`), regression asset hardening integrated into `ControlledRemediationSession`, and CWE-79 / CWE-20 / CWE-125 synthesis aligned with real-world OSS cases.
+  - **Taxonomy-Aware Quorum Calibration** (`src/core/taxonomy-quorum.mjs`): Domain-specialized consensus weighting and physical proof override guarantees.
+- **Phase 4 CLI Integration, Acceptance Runbook & Delivery Hook**:
+  - Exposed `triad-flow swarm`, `triad-flow poc`, and `triad-flow pool` subcommands in `src/cli.mjs`.
+  - Added acceptance runbook generator (`src/core/acceptance-runbook.mjs`) with SHA-256 digest and Markdown fence breakout defense.
+  - Added `scripts/post-remediation-hook.mjs` adhering to strict subprocess stdin/stdout contracts (`npm run post-remediation` / `npm run acceptance:runbook`).
+- **Adversarial & Boundary Verification Suites**:
+  - Added end-to-end and adversarial suites (`tests/e2e-four-pillars.test.mjs`, `tests/adversarial-swarm-integrity.test.mjs`, `tests/adversarial-cross-pillar.test.mjs`, `tests/adversarial-edge-boundaries.test.mjs`).
+
+### Security
+- Hardened container exec environment variable filtering, image/option injection guards, in-memory VM sandbox `require` blocking, execution timeout enforcement, and Tier 1 Sybil collusion resistance across the four pillars.
+- Resolved dogfood security findings across `src/core/sandbox-driver.mjs`, `src/core/controlled-remediation.mjs`, `src/core/batch-remediation.mjs`, `src/adapters/cli-transport.mjs`, `src/adapters/mock-provider-sandbox.mjs`, and `scripts/dogfood-review.mjs` (egress probe validation, symlink containment, prototype pollution, shell injection, directory deletion, and CLI auth handling).
+
 ## [2.11.0] - 2026-11-11
 
 ### Added
