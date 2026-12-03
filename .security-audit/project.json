@@ -1,0 +1,19 @@
+{
+  "projectId": "@arcobaleno64/triad-flow",
+  "projectType": "cli",
+  "framework": "Command-Line Interface",
+  "languages": [
+    "JavaScript"
+  ],
+  "runtime": [
+    "Node.js"
+  ],
+  "entrypoints": [
+    "bin/triad-flow.mjs",
+    "src/cli.mjs"
+  ],
+  "dataStores": [],
+  "externalServices": [],
+  "source": "USER_CONFIRMED",
+  "confirmedAt": "2026-11-12T01:04:42.914Z"
+}

@@ -1,0 +1,28 @@
+[
+  {
+    "id": "LOCAL_DEVELOPER",
+    "description": "Authorized local developer executing CLI commands and verification scripts in workspace",
+    "trustLevel": "privileged",
+    "source": "USER_CONFIRMED",
+    "status": "FACT",
+    "confidence": "HIGH",
+    "evidence": {
+      "path": "bin/triad-flow.mjs",
+      "manifestOrigin": "cli-user-boundary",
+      "confidence": "high"
+    }
+  },
+  {
+    "id": "external-attacker",
+    "description": "Untrusted repository content, crafted filenames, or external artifact manifest bundles",
+    "trustLevel": "untrusted",
+    "source": "USER_CONFIRMED",
+    "status": "FACT",
+    "confidence": "HIGH",
+    "evidence": {
+      "path": "scripts/verify-artifact-manifest.mjs",
+      "manifestOrigin": "cli-input-boundary",
+      "confidence": "high"
+    }
+  }
+]

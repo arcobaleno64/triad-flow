@@ -1,0 +1,12 @@
+[
+  {
+    "id": "PROP-FS-001",
+    "component": "CLI",
+    "property": "Filesystem containment guards must resolve physical paths via fs.realpathSync and reject symbolic links via fs.lstatSync before reading file contents"
+  },
+  {
+    "id": "PROP-EXEC-002",
+    "component": "CLI",
+    "property": "Subprocess invocations handling repository file paths must use argument-array execution (execFileSync/spawnSync with shell: false)"
+  }
+]
