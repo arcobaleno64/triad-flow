@@ -45,7 +45,7 @@ export function generateWorkingTreeSnapshot() {
   ];
 
   // Read porcelain status to discover any modified or untracked files
-  const statusOutput = cp.execSync("git status --porcelain", { encoding: "utf8" });
+  const statusOutput = cp.execFileSync("git", ["status", "--porcelain"], { encoding: "utf8" });
   const lines = statusOutput.split("\n").map(l => l.trimEnd()).filter(Boolean);
 
   const modifiedTrackedList = [...knownTrackedModifiedScope];
@@ -58,7 +58,7 @@ export function generateWorkingTreeSnapshot() {
     }
     let inHead = false;
     try {
-      cp.execSync(`git cat-file -e HEAD:${filePath}`, { stdio: "ignore" });
+      cp.execFileSync("git", ["cat-file", "-e", `HEAD:${filePath}`], { stdio: "ignore" });
       inHead = true;
     } catch {
       inHead = false;
@@ -83,7 +83,7 @@ export function generateWorkingTreeSnapshot() {
   const modifiedTrackedFiles = {};
   for (const relPath of modifiedTrackedList) {
     const diskBuf = fs.readFileSync(relPath);
-    const headBuf = cp.execSync(`git show HEAD:${relPath}`);
+    const headBuf = cp.execFileSync("git", ["show", `HEAD:${relPath}`]);
     const diskSha = crypto.createHash("sha256").update(diskBuf).digest("hex");
     const headSha = crypto.createHash("sha256").update(headBuf).digest("hex");
     const isConfigFile = relPath.startsWith(".") || relPath === ".gitignore";
@@ -157,7 +157,7 @@ export function generateWorkingTreeSnapshot() {
   ];
 
   // Full working tree diff of modified tracked files against HEAD
-  const diffBuf = cp.execSync(`git diff HEAD -- ${knownTrackedModifiedScope.join(" ")}`, {
+  const diffBuf = cp.execFileSync("git", ["diff", "HEAD", "--", ...knownTrackedModifiedScope], {
     maxBuffer: 50 * 1024 * 1024
   });
   const fullWorkingTreeDiffSha256 = crypto.createHash("sha256").update(diffBuf).digest("hex");
