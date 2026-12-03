@@ -5,6 +5,93 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Security
+- **Manifest Bundle Symlink Containment & Snapshot Exec Hardening**:
+  - Enforced `fs.lstatSync` symbolic link rejection and `fs.realpathSync` canonical path containment (CWE-59) in `src/core/manifest-bundle.mjs` across bundle artifacts, `audit-receipt.json`, and `summary.md`, backed by regression tests in `tests/manifest-bundle.test.mjs`.
+  - Replaced shell-interpolated `execSync` calls with argument-array `execFileSync` invocations in `scripts/generate-working-tree-snapshot.mjs`.
+
+## [2.12.0] - 2026-11-11
+
+### Added
+- **Four-Pillar v2.12 Architecture & RFC Specifications (`RFC-028-01` through `RFC-028-04`)**:
+  - **Hot-Reuse Container Sandbox Pool** (`src/core/sandbox-pool.mjs`): Warm language container pool with `ContainerOrphanReconciler`, workspace scrubbing, `--sandbox=pool` CLI integration, and crash-recovery lifecycle cleanup.
+  - **Distributed Swarm Orchestrator** (`src/core/swarm-orchestrator.mjs`): Dependency-aware partitioning, HMAC-SHA256 and Ed25519 cryptographic intermediate receipts, physical proof quorum enforcement, and fail-closed uninspected chunk tracking.
+  - **Active PoC Synthesizer** (`src/core/poc-synthesizer.mjs`): Executable pre-patch / post-patch differential verification (`executeHarnessSync`, `verifyDifferentialSync`), regression asset hardening integrated into `ControlledRemediationSession`, and CWE-79 / CWE-20 / CWE-125 synthesis aligned with real-world OSS cases.
+  - **Taxonomy-Aware Quorum Calibration** (`src/core/taxonomy-quorum.mjs`): Domain-specialized consensus weighting and physical proof override guarantees.
+- **Phase 4 CLI Integration, Acceptance Runbook & Delivery Hook**:
+  - Exposed `triad-flow swarm`, `triad-flow poc`, and `triad-flow pool` subcommands in `src/cli.mjs`.
+  - Added acceptance runbook generator (`src/core/acceptance-runbook.mjs`) with SHA-256 digest and Markdown fence breakout defense.
+  - Added `scripts/post-remediation-hook.mjs` adhering to strict subprocess stdin/stdout contracts (`npm run post-remediation` / `npm run acceptance:runbook`).
+- **Adversarial & Boundary Verification Suites**:
+  - Added end-to-end and adversarial suites (`tests/e2e-four-pillars.test.mjs`, `tests/adversarial-swarm-integrity.test.mjs`, `tests/adversarial-cross-pillar.test.mjs`, `tests/adversarial-edge-boundaries.test.mjs`).
+
+### Security
+- Hardened container exec environment variable filtering, image/option injection guards, in-memory VM sandbox `require` blocking, execution timeout enforcement, and Tier 1 Sybil collusion resistance across the four pillars.
+- Resolved dogfood security findings across `src/core/sandbox-driver.mjs`, `src/core/controlled-remediation.mjs`, `src/core/batch-remediation.mjs`, `src/adapters/cli-transport.mjs`, `src/adapters/mock-provider-sandbox.mjs`, and `scripts/dogfood-review.mjs` (egress probe validation, symlink containment, prototype pollution, shell injection, directory deletion, and CLI auth handling).
+
+## [2.11.0] - 2026-11-11
+
+### Added
+- **Container Sandbox Isolation Driver (ContainerDriver)**:
+  - First-class Docker and rootless Podman execution engine in `src/core/sandbox-driver.mjs` with strict ephemeral container boundaries.
+  - Cross-platform mount path normalization (POSIX format), preventing parameter parsing corruptions on Windows hosts.
+  - Automatic SELinux volume relabeling (`:z`) support for rootless Podman.
+  - Monorepo and multi-component subproject CWD forwarding (`-w /jail/<cwd>`) with strict path traversal guards.
+  - Active egress denial probes across Node.js, Python, and Shell/POSIX environments with automatic runtime selection.
+  - Sandbox execution timeout protection with exit code 124 and `timedOut: true` telemetry.
+  - Comprehensive CLI integration: `--test-cmd`, `--container-image`, `--container-runtime`, and `--pinned-image-digest`.
+- **Phase 5 Multi-Language Remediation & Container Dispatch Alignment**:
+  - Dynamic container image resolution across 7 language ecosystems (`python:3.11-slim`, `rust:1.75-slim`, `golang:1.22-alpine`, `gcc:13`, `node:20-slim`) via `DEFAULT_LANGUAGE_CONTAINER_IMAGES` and `resolveLanguageContainerImage`.
+  - Heterogeneous batch container execution support when all batch findings provide typed command runners (`allFindingsHaveTypedCommand`).
+  - Dynamic per-finding container image resolution in `BatchRemediationSession.executeBatchInJailWorktree`.
+  - Automated build tool runner detection (`detectLanguageTestRunner` auto-detecting `Makefile`, `package.json`, `Cargo.toml`, etc.).
+- **Deterministic Offline Provider CLI Mock Sandbox & Fault Injection**:
+  - `src/adapters/mock-provider-sandbox.mjs` providing deterministic offline mock sentries and fault injection for reproducible multi-provider tests.
+- **Multi-Language Patch Synthesis & Anti-Evasion**:
+  - Synthesize unified diffs with guaranteed leading-space context lines across C, Rust, Go, Python, and JavaScript/TypeScript.
+  - Multi-language assertion stripping, constant branch bypass, and test suppression detection.
+
+### Fixed
+- **AST Context-Builder Precision & Budget Optimization**:
+  - High-precision AST security candidate filtering requiring security category for built-in object methods, preventing context budget exhaustion.
+  - Callee extraction and global function call handling hardening.
+  - ES6 class method detection in `findFunctionDefinitions`.
+
+## [2.10.0] - 2026-10-29
+
+### Added
+- **Real-World Multi-Language Benchmark Suite (TF-OSS-v2)**:
+  - 10 curated human-adjudicated real-world OSS repository cases spanning 5 languages (C, Rust, Go, Python, JavaScript) and 8 CWE families:
+    • `TF-OSS-201` (`redis/redis`): C / CWE-125 Out-of-bounds Read (CVE-2021-32761)
+    • `TF-OSS-202` (`curl/curl`): C / CWE-416 Use After Free (CVE-2023-38546)
+    • `TF-OSS-203` (`rustls/rustls`): Rust / CWE-323 Nonce Reuse (CVE-2024-39908)
+    • `TF-OSS-204` (`hyperium/hyper`): Rust / CWE-835 Infinite Loop (CVE-2021-32714)
+    • `TF-OSS-205` (`containerd/containerd`): Go / CWE-22 Path Traversal (CVE-2022-23648)
+    • `TF-OSS-206` (`python/cpython`): Python / CWE-20 Improper Input Validation (CVE-2023-24329)
+    • `TF-OSS-207` (`nodejs/node`): C++/JS / CWE-755 Exception Handling Desync (CVE-2023-30589)
+    • `TF-OSS-208` (`mde/ejs`): JS / CWE-94 Code Injection (CVE-2022-29078)
+    • `TF-OSS-209` (`nats-io/nats-server`): Go / CWE-400 Uncontrolled Resource Consumption (CVE-2020-26892)
+    • `TF-OSS-210` (`git/git`): C / CWE-190 Integer Overflow (CVE-2023-22490)
+  - Cryptographically frozen corpus digest: `sha256:87d0720fbca96d4e8d2070260d25631eecb9ae84b60b77a0729fc23dd1975117`.
+  - CLI support for `--corpus=v2` and `-v2` flags across benchmark runners.
+- **Empirical Evaluation Evidence Bundle (TF-EVIDENCE-0011)**:
+  - Assembled 29 cryptographically verified artifacts sealed via `artifact-manifest.json`.
+  - Achieved 100% recall (10/10 caught goldens), zero incomplete runs (0/10), and 100% gate policy correctness (10/10 BLOCK).
+  - Recorded solitary blocker veto for `TF-OSS-204` and vendor divergence profiles in `disagreement-ledger.json`.
+- **CLI Subcommand Manuals & Documentation**:
+  - Comprehensive `--help` and `-h` support with per-subcommand usage manuals for `doctor`, `demo`, `review`, `factory`, and `benchmark`.
+
+## [2.9.0] - 2026-10-29
+
+### Added
+- **3-Tier Cross-File Symbol Resolution & Standard Library Exemption**:
+  - Tier 1 exact export index, Tier 2 ast-grep semantic search, and Tier 3 repo-wide regex fallback.
+  - Standard library built-in exemption for Node.js, C, Go, Python, and Rust core symbols.
+- **Track D1 50-Cycle Dogfood Governance Closure**:
+  - All 50 dogfood audit cycles completed and archived with zero unhandled livelocks.
+
 ## [2.7.0] - 2026-10-02
 
 ### Added

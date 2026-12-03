@@ -17,6 +17,7 @@ import {
   validateProviderOutput,
   extractJsonFromText
 } from "./provider-contract.mjs";
+import { normalizeObjective } from "../core/harness.mjs";
 import {
   resolveProviderProfile,
   assembleProviderArgs,
@@ -25,6 +26,19 @@ import {
 
 export { resolveProviderProfile, assembleProviderArgs, SAFE_ARGV_THRESHOLD_BYTES } from "./provider-profiles.mjs";
 export { extractJsonFromText } from "./provider-contract.mjs";
+
+function hasInvalidCalleeDefinition(pkg) {
+  if (!pkg || typeof pkg !== "object") return false;
+  if (Array.isArray(pkg)) {
+    return pkg.some(hasInvalidCalleeDefinition);
+  }
+  if (pkg.contextPackages && typeof pkg.contextPackages === "object") {
+    return Object.values(pkg.contextPackages).some(hasInvalidCalleeDefinition);
+  }
+  const callees = pkg.layers?.layer1AstEnclosure?.callees;
+  if (!Array.isArray(callees)) return false;
+  return callees.some(c => !c || typeof c !== "object" || (c.definition !== undefined && typeof c.definition !== "string"));
+}
 
 /**
  * Extracts final result payload from NDJSON stream-json output.
@@ -122,6 +136,41 @@ export function readBoundedFile(filePath, maxBytes) {
   }
 }
 
+function extractObjectiveText(val) {
+  if (!val) return "";
+  if (typeof val === "string") return normalizeObjective(val);
+  if (typeof val === "object" && typeof val.objective === "string") {
+    return normalizeObjective(val.objective);
+  }
+  return "";
+}
+
+function collectAllObjectivesFromOptions(opts, maxDepth = 10, currentDepth = 0) {
+  if (!opts || typeof opts !== "object" || currentDepth > maxDepth) return [];
+  const results = [];
+  if (opts.patchObjective) {
+    const norm = normalizeObjective(opts.patchObjective);
+    if (norm) results.push(norm);
+  }
+  if (opts.objectiveContract) {
+    const text = extractObjectiveText(opts.objectiveContract);
+    if (text) results.push(text);
+  }
+  if (opts.options && typeof opts.options === "object") {
+    results.push(...collectAllObjectivesFromOptions(opts.options, maxDepth, currentDepth + 1));
+  }
+  return results;
+}
+
+function findNestedObjectiveContract(opts, maxDepth = 10, currentDepth = 0) {
+  if (!opts || typeof opts !== "object" || currentDepth > maxDepth) return null;
+  if (opts.objectiveContract) return opts.objectiveContract;
+  if (opts.options && typeof opts.options === "object") {
+    return findNestedObjectiveContract(opts.options, maxDepth, currentDepth + 1);
+  }
+  return null;
+}
+
 export class CliReviewAdapter {
   constructor(options = {}) {
     this.command = options.command || "agy";
@@ -142,6 +191,10 @@ export class CliReviewAdapter {
     this.useStdin = this.streamJson ? true : (options.useStdin !== undefined ? Boolean(options.useStdin) : null);
     this.env = options.env || null;
     this.cwd = options.cwd || null;
+    this.spawnCommand = options.spawnCommand || options.execCommand || null;
+    this.prefixArgs = Array.isArray(options.prefixArgs)
+      ? options.prefixArgs
+      : (this.profile?.nativeResolution?.prefixArgs || []);
     const assembledArgs = assembleProviderArgs(profile, options.args);
     if (this.streamJson && (profile?.id === "agy" || this.command === "agy")) {
       const streamFlags = ["--input-format=stream-json", "--output-format=stream-json"];
@@ -165,9 +218,60 @@ export class CliReviewAdapter {
     }
 
     const input = inputValidation.input;
-    const objectiveContract = input.objectiveContract || input.changeSet?.objectiveContract || input.options?.objectiveContract;
-    const patchObjective = input.patchObjective || input.changeSet?.patchObjective || input.options?.patchObjective || objectiveContract?.objective;
-    const prompt = input.prompt || buildReviewPrompt(input.changeSet, input.role, input.limits, { patchObjective, objectiveContract });
+
+    const rawObjectiveCandidates = [
+      normalizeObjective(input.patchObjective),
+      extractObjectiveText(input.objectiveContract),
+      normalizeObjective(input.runContext?.patchObjective),
+      extractObjectiveText(input.runContext?.objectiveContract),
+      normalizeObjective(input.changeSet?.patchObjective),
+      extractObjectiveText(input.changeSet?.objectiveContract),
+      ...collectAllObjectivesFromOptions(input.options)
+    ].filter(Boolean);
+
+    const distinctObjectives = new Set(rawObjectiveCandidates.map(c => c.toLowerCase()));
+    if (distinctObjectives.size > 1) {
+      return validateProviderOutput({
+        executionStatus: EXECUTION_STATUS.ERROR,
+        error: "Conflicting patchObjective or objectiveContract detected across transport inputs (fail-closed)."
+      }, { runId: rawInput?.runId, providerName: this.providerName, modelName: this.modelName, transport: "cli" });
+    }
+
+    const objectiveContract = input.objectiveContract ||
+      input.changeSet?.objectiveContract ||
+      findNestedObjectiveContract(input.options) ||
+      null;
+    const patchObjective = rawObjectiveCandidates.length > 0
+      ? rawObjectiveCandidates[0]
+      : (input.patchObjective || input.changeSet?.patchObjective || input.options?.patchObjective || objectiveContract?.objective || "");
+    const contextPackage = input.contextPackage || input.changeSet?.contextPackage || input.options?.contextPackage || null;
+    const contextGaps = input.contextGaps || contextPackage?.contextGaps || input.options?.contextGaps || null;
+
+    if (contextPackage && hasInvalidCalleeDefinition(contextPackage)) {
+      return validateProviderOutput({
+        executionStatus: EXECUTION_STATUS.ERROR,
+        error: "Context package contains invalid callee definition: definition must be a string (INVALID_CALLEE_DEFINITION)."
+      }, { runId: rawInput?.runId, providerName: this.providerName, modelName: this.modelName, transport: "cli" });
+    }
+
+    const safeOptions = { ...(input.options || {}) };
+    delete safeOptions.patchObjective;
+    delete safeOptions.objectiveContract;
+    delete safeOptions.contextGaps;
+    delete safeOptions.contextPackage;
+
+    const prompt = input.prompt || buildEvidenceReviewPrompt(
+      input.changeSet,
+      input.role,
+      input.limits,
+      contextPackage,
+      {
+        ...safeOptions,
+        patchObjective,
+        objectiveContract,
+        contextGaps
+      }
+    );
     const context = {
       runId: input.runId,
       role: input.role,
@@ -177,7 +281,9 @@ export class CliReviewAdapter {
       modelName: this.modelName,
       transport: "cli",
       patchObjective,
-      objectiveContract
+      objectiveContract,
+      contextPackage,
+      contextGaps
     };
 
     if (this.cwd && !fs.existsSync(this.cwd)) {
@@ -201,10 +307,16 @@ export class CliReviewAdapter {
     // Scrub env if envAllowlist is defined
     let effectiveEnv = this.env || process.env;
     if (this.profile?.envAllowlist && Array.isArray(this.profile.envAllowlist)) {
-      const allowedSet = new Set(this.profile.envAllowlist);
+      const isWin = process.platform === "win32";
+      const allowedSet = new Set(
+        isWin
+          ? this.profile.envAllowlist.map(k => k.toUpperCase())
+          : this.profile.envAllowlist
+      );
       effectiveEnv = {};
       for (const [k, v] of Object.entries(this.env || process.env)) {
-        if (allowedSet.has(k)) {
+        const checkKey = isWin ? k.toUpperCase() : k;
+        if (allowedSet.has(checkKey)) {
           effectiveEnv[k] = v;
         }
       }
@@ -265,9 +377,17 @@ export class CliReviewAdapter {
     }
   }
 
-  _resolveStreamJsonPayload(outputToParse, context) {
+  _resolveStreamJsonPayload(outputToParse, context, stderr = "") {
     const streamResult = extractStreamJsonResponse(outputToParse);
     if (!streamResult) {
+      if (stderr && AUTH_ERROR_PATTERNS.some(p => p.test(stderr))) {
+        return {
+          errorResult: validateProviderOutput({
+            executionStatus: EXECUTION_STATUS.AUTH_FAILURE,
+            error: `Authentication failure detected in CLI reviewer output: ${stderr.trim()}`
+          }, context)
+        };
+      }
       if (AUTH_ERROR_PATTERNS.some(p => p.test(outputToParse))) {
         return {
           errorResult: validateProviderOutput({
@@ -345,8 +465,8 @@ export class CliReviewAdapter {
           useStdin = true;
         }
         const injectedArgs = tempOutputFile
-          ? [...this.args, this.profile.outputFileFlag, tempOutputFile, ...(useStdin ? [] : [prompt])]
-          : (useStdin ? [...this.args] : [...this.args, prompt]);
+          ? [...this.prefixArgs, ...this.args, this.profile.outputFileFlag, tempOutputFile, ...(useStdin ? [] : [prompt])]
+          : (useStdin ? [...this.prefixArgs, ...this.args] : [...this.prefixArgs, ...this.args, prompt]);
         const stdinPayload = (this.streamJson && (this.profile?.id === "agy" || this.command === "agy"))
           ? JSON.stringify({ event: "user", message: { content: prompt } }) + "\n"
           : (useStdin ? prompt : undefined);
@@ -418,9 +538,12 @@ export class CliReviewAdapter {
         childArgs.push(this.profile.outputFileFlag, tempOutputFile);
       }
 
+      const effectiveCommand = this.spawnCommand || this.profile?.nativeResolution?.command || this.command;
+      const finalArgs = [...this.prefixArgs, ...childArgs];
+
       let child;
       try {
-        child = spawn(this.command, childArgs, {
+        child = spawn(effectiveCommand, finalArgs, {
           cwd: effectiveCwd,
           shell: false,
           windowsHide: true,
@@ -554,19 +677,10 @@ export class CliReviewAdapter {
           return;
         }
 
-        // 2. Process exited with 0: check stderr for auth error
-        if (stderr && AUTH_ERROR_PATTERNS.some(p => p.test(stderr))) {
-          resolve(validateProviderOutput({
-            executionStatus: EXECUTION_STATUS.AUTH_FAILURE,
-            error: `Authentication failure detected in CLI reviewer output: ${stderr.trim()}`
-          }, context));
-          return;
-        }
-
-        // 3. Try to extract JSON from fileOutput or stdout
+        // 2. Try to extract JSON from fileOutput or stdout
         let outputToParse = fileOutputContent || stdout;
         if (this.streamJson && !fileOutputContent) {
-          const streamResolved = this._resolveStreamJsonPayload(outputToParse, context);
+          const streamResolved = this._resolveStreamJsonPayload(outputToParse, context, stderr);
           if (streamResolved.errorResult) {
             resolve(streamResolved.errorResult);
             return;
@@ -575,6 +689,13 @@ export class CliReviewAdapter {
         }
         const parsed = extractJsonFromText(outputToParse);
         if (!parsed) {
+          if (stderr && AUTH_ERROR_PATTERNS.some(p => p.test(stderr))) {
+            resolve(validateProviderOutput({
+              executionStatus: EXECUTION_STATUS.AUTH_FAILURE,
+              error: `Authentication failure detected in CLI reviewer output: ${stderr.trim()}`
+            }, context));
+            return;
+          }
           if (AUTH_ERROR_PATTERNS.some(p => p.test(outputToParse))) {
             resolve(validateProviderOutput({
               executionStatus: EXECUTION_STATUS.AUTH_FAILURE,
@@ -664,16 +785,9 @@ export class CliReviewAdapter {
       }, context);
     }
 
-    if (res?.stderr && AUTH_ERROR_PATTERNS.some(p => p.test(res.stderr))) {
-      return validateProviderOutput({
-        executionStatus: EXECUTION_STATUS.AUTH_FAILURE,
-        error: `Authentication failure detected in CLI reviewer output: ${res.stderr.trim()}`
-      }, context);
-    }
-
     let outputToParse = fileContent !== null ? fileContent : (res?.stdout || "");
     if (this.streamJson && fileContent === null) {
-      const streamResolved = this._resolveStreamJsonPayload(outputToParse, context);
+      const streamResolved = this._resolveStreamJsonPayload(outputToParse, context, res?.stderr || "");
       if (streamResolved.errorResult) {
         return streamResolved.errorResult;
       }
@@ -682,6 +796,12 @@ export class CliReviewAdapter {
 
     const parsed = extractJsonFromText(outputToParse);
     if (!parsed) {
+      if (res?.stderr && AUTH_ERROR_PATTERNS.some(p => p.test(res.stderr))) {
+        return validateProviderOutput({
+          executionStatus: EXECUTION_STATUS.AUTH_FAILURE,
+          error: `Authentication failure detected in CLI reviewer output: ${res.stderr.trim()}`
+        }, context);
+      }
       if (AUTH_ERROR_PATTERNS.some(p => p.test(outputToParse))) {
         return validateProviderOutput({
           executionStatus: EXECUTION_STATUS.AUTH_FAILURE,

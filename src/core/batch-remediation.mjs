@@ -194,6 +194,25 @@ export class BatchRemediationSession {
       const session = new ControlledRemediationSession(f.id, targetFiles, {
         producer: f.producer || options.producer || { providerName: "unknown", modelName: "unknown" }
       });
+      session.finding = f;
+      if (f.testRunner) {
+        if (typeof f.testRunner === "object" && f.testRunner !== null) {
+          if (typeof f.testRunner.command === "string") {
+            const cmd = f.testRunner.command.trim();
+            if (/[\s;&|`$><\r\n\t%^]/.test(cmd)) {
+              throw new BatchValidationError(`Finding '${f.id}' provides invalid testRunner command containing forbidden shell metacharacters: '${cmd}'`);
+            }
+          }
+          if (Array.isArray(f.testRunner.args)) {
+            for (const arg of f.testRunner.args) {
+              if (typeof arg !== "string" || /[;&|`$><\r\n\t\0%^]/.test(arg)) {
+                throw new BatchValidationError(`Finding '${f.id}' provides invalid testRunner argument containing forbidden shell metacharacters: '${arg}'`);
+              }
+            }
+          }
+        }
+        session.testRunner = f.testRunner;
+      }
       this.sessions.set(f.id, session);
     }
   }
@@ -267,8 +286,9 @@ export class BatchRemediationSession {
     const runner = testRunner || testRunnerFn;
     const isFunction = typeof runner === "function";
     const isTypedCommand = Boolean(runner && typeof runner === "object" && typeof runner.command === "string" && runner.command.trim().length > 0);
+    const hasPerFindingRunners = this.findings.some(f => f.testRunner || this.sessions.get(f.id)?.testRunner);
 
-    if (!isFunction && !isTypedCommand) {
+    if (!isFunction && !isTypedCommand && !hasPerFindingRunners) {
       throw new BatchValidationError(
         "executeBatchInJailWorktree requires a valid 'testRunner' (callback function or typed command object { command, args })."
       );
@@ -279,9 +299,16 @@ export class BatchRemediationSession {
       : new WorktreeDriver();
     this.sandboxDriver = driver;
 
+    const allFindingsHaveTypedCommand = this.findings.length > 0 && this.findings.every(f => {
+      const r = f.testRunner || this.sessions.get(f.id)?.testRunner;
+      return Boolean(r && typeof r === "object" && typeof r.command === "string" && r.command.trim().length > 0);
+    });
+
+    const isContainer = Boolean(driver && (driver.name === "container" || driver.name === "container-pool" || driver.driverType === "container-pool"));
+
     // Container sandbox execution authority enforcement: container mode strictly requires typed command runner.
     // Arbitrary host callback functions are prohibited under container driver.
-    if (driver.name === "container" && !isTypedCommand) {
+    if (isContainer && (isFunction || (!isTypedCommand && !allFindingsHaveTypedCommand))) {
       throw new BatchValidationError(
         "Container sandbox execution requires a typed command runner ({ command, args }) to enforce isolated container execution. Arbitrary host callback functions are prohibited under container driver."
       );
@@ -335,6 +362,9 @@ export class BatchRemediationSession {
           // Patch application or scope violation in jail -> roll back uncommitted changes
           gitExec(["reset", "--hard", "HEAD"]);
           gitExec(["clean", "-fd"]);
+          if (isContainer && typeof jail.runInContainer === "function") {
+            try { jail.runInContainer("rm -rf /tmp/* /tmp/.[!.]*", { timeout: 5000 }); } catch {}
+          }
           session._recordTransition(REMEDIATION_STATES.REJECTED_FIX, orchestrator, {
             error: err.message,
             actorType: "orchestrator"
@@ -348,66 +378,165 @@ export class BatchRemediationSession {
           continue;
         }
 
-        // Run deterministic test runner in jail
+        // Run deterministic test runner in jail (prioritizing per-finding runner if specified)
+        const activeRunner = session.testRunner || session.finding?.testRunner || runner;
+        const activeIsFunction = typeof activeRunner === "function";
+        const activeIsTypedCommand = Boolean(activeRunner && typeof activeRunner === "object" && typeof activeRunner.command === "string" && activeRunner.command.trim().length > 0);
+
         let testRes;
         try {
-          if (driver.name === "container") {
-            const cmd = runner.command;
-            const args = Array.isArray(runner.args) ? runner.args : [];
-            const containerRes = jail.runInContainer([cmd, ...args]);
+          if (isContainer) {
+            if (!activeIsTypedCommand) {
+              throw new BatchValidationError(
+                `Container driver requires a typed command runner for finding '${findingId}'. Host function callbacks are strictly prohibited.`
+              );
+            }
+            const cmd = activeRunner.command;
+            const args = Array.isArray(activeRunner.args) ? activeRunner.args : [];
+            const findingImage = activeRunner?.containerImage || activeRunner?.image || session.finding?.containerImage || session.finding?.image || null;
+            const containerRes = jail.runInContainer([cmd, ...args], {
+              cwd: activeRunner?.cwd || null,
+              timeout: activeRunner?.timeout || null,
+              image: findingImage
+            });
             testRes = {
               testCommand: `${cmd} ${args.join(" ")}`.trim(),
               exitCode: containerRes.exitCode,
+              stdout: containerRes.stdout || "",
+              stderr: containerRes.stderr || "",
+              durationMs: containerRes.durationMs || 0,
               passedCount: containerRes.exitCode === 0 ? 1 : 0,
               failedCount: containerRes.exitCode === 0 ? 0 : 1,
               regressionDetected: containerRes.exitCode !== 0,
+              timedOut: Boolean(containerRes.timedOut),
               runner: "container-runner",
               executionEnvironment: "container"
             };
-          } else if (isTypedCommand) {
-            const cmd = runner.command;
-            const args = Array.isArray(runner.args) ? runner.args : [];
+          } else if (activeIsTypedCommand) {
+            const cmd = activeRunner.command;
+            const args = Array.isArray(activeRunner.args) ? activeRunner.args : [];
+            let runnerCwd = jail.jailPath;
+            if (activeRunner.cwd) {
+              const rawCwd = path.resolve(jail.jailPath, activeRunner.cwd);
+              const relCwd = path.relative(jail.jailPath, rawCwd);
+              if (!relCwd.startsWith("..") && !path.isAbsolute(relCwd)) {
+                let realCwd = rawCwd;
+                let realJail = jail.jailPath;
+                try { realCwd = fs.realpathSync(rawCwd); } catch {}
+                try { realJail = fs.realpathSync(jail.jailPath); } catch {}
+                const realRel = path.relative(realJail, realCwd);
+                if (!realRel.startsWith("..") && !path.isAbsolute(realRel)) {
+                  runnerCwd = rawCwd;
+                }
+              }
+            }
+            const isBatchOrCmd = process.platform === "win32" && /\.(cmd|bat)$/i.test(cmd);
             const hostRes = spawnSync(cmd, args, {
-              cwd: jail.jailPath,
+              cwd: runnerCwd,
               encoding: "utf8",
               windowsHide: true,
-              shell: process.platform === "win32"
+              shell: isBatchOrCmd,
+              timeout: activeRunner.timeout || undefined
             });
             testRes = {
               testCommand: `${cmd} ${args.join(" ")}`.trim(),
               exitCode: typeof hostRes.status === "number" ? hostRes.status : 1,
+              stdout: typeof hostRes.stdout === "string" ? hostRes.stdout : "",
+              stderr: typeof hostRes.stderr === "string" ? hostRes.stderr : "",
               passedCount: hostRes.status === 0 ? 1 : 0,
               failedCount: hostRes.status === 0 ? 0 : 1,
               regressionDetected: hostRes.status !== 0,
+              timedOut: Boolean(hostRes.error && hostRes.error.code === "ETIMEDOUT"),
               runner: "worktree-runner",
               executionEnvironment: "host"
             };
-          } else {
-            testRes = runner(jail.jailPath, {
+          } else if (activeIsFunction) {
+            testRes = activeRunner(jail.jailPath, {
               findingId,
               session,
               runInContainer: jail.runInContainer || null,
               driver,
               capabilities: this.jailCapabilities
             });
+          } else {
+            testRes = {
+              testCommand: "missing-runner",
+              exitCode: 1,
+              stdout: "",
+              stderr: `No test runner available for finding '${findingId}'`,
+              passedCount: 0,
+              failedCount: 1,
+              regressionDetected: true,
+              error: `No test runner available for finding '${findingId}'`,
+              runner: "worktree-runner",
+              executionEnvironment: "host"
+            };
           }
         } catch (err) {
           testRes = {
-            testCommand: isTypedCommand ? `${runner.command} ${(runner.args || []).join(" ")}`.trim() : "custom-testRunnerFn",
+            testCommand: activeIsTypedCommand ? `${activeRunner.command} ${(activeRunner.args || []).join(" ")}`.trim() : "custom-testRunnerFn",
             exitCode: 1,
+            stdout: "",
+            stderr: err.message,
             passedCount: 0,
             failedCount: 1,
             regressionDetected: true,
             error: err.message,
-            runner: driver.name === "container" ? "container-runner" : "worktree-runner",
-            executionEnvironment: driver.name === "container" ? "container" : "host"
+            runner: isContainer ? "container-runner" : "worktree-runner",
+            executionEnvironment: isContainer ? "container" : "host"
+          };
+        }
+
+        // Machine-enforced Vulnerability Causal Feature Verification
+        const causalConfig = (activeRunner && typeof activeRunner === "object" ? (activeRunner.causalFeatures || activeRunner.vulnerabilityCausality) : null)
+          || session.finding?.causalFeatures
+          || session.finding?.vulnerabilityCausality
+          || null;
+        let causalVerification = null;
+        let causalViolation = false;
+
+        if (causalConfig && typeof causalConfig === "object") {
+          const fullOutput = `${testRes?.stdout || ""} ${testRes?.stderr || ""}`;
+          const matchedForbidden = [];
+          const missingRequired = [];
+
+          if (typeof causalConfig.expectedExitCode === "number" && testRes.exitCode !== causalConfig.expectedExitCode) {
+            causalViolation = true;
+          }
+
+          if (Array.isArray(causalConfig.forbiddenPatterns)) {
+            for (const pattern of causalConfig.forbiddenPatterns) {
+              const re = typeof pattern === "string" ? new RegExp(pattern) : pattern;
+              if (re.test(fullOutput)) {
+                matchedForbidden.push(String(pattern));
+                causalViolation = true;
+              }
+            }
+          }
+
+          if (Array.isArray(causalConfig.requiredPatterns)) {
+            for (const pattern of causalConfig.requiredPatterns) {
+              const re = typeof pattern === "string" ? new RegExp(pattern) : pattern;
+              if (!re.test(fullOutput)) {
+                missingRequired.push(String(pattern));
+                causalViolation = true;
+              }
+            }
+          }
+
+          causalVerification = {
+            verified: !causalViolation && testRes.exitCode === (causalConfig.expectedExitCode ?? 0),
+            matchedForbidden,
+            missingRequired,
+            expectedExitCode: causalConfig.expectedExitCode ?? 0,
+            actualExitCode: testRes.exitCode
           };
         }
 
         const exitCode = typeof testRes?.exitCode === "number" ? testRes.exitCode : (testRes ? 0 : 1);
         const passedCount = typeof testRes?.passedCount === "number" ? testRes.passedCount : (exitCode === 0 ? 1 : 0);
         const failedCount = typeof testRes?.failedCount === "number" ? testRes.failedCount : (exitCode === 0 ? 0 : 1);
-        const regressionDetected = exitCode !== 0 || failedCount > 0 || Boolean(testRes?.regressionDetected);
+        const regressionDetected = exitCode !== 0 || failedCount > 0 || causalViolation || Boolean(testRes?.regressionDetected);
 
         session.recordDeterministicChecks({
           executed: true,
@@ -416,9 +545,12 @@ export class BatchRemediationSession {
           passedCount,
           failedCount,
           regressionDetected,
+          stdout: testRes?.stdout ? String(testRes.stdout).slice(0, 4096) : "",
+          stderr: testRes?.stderr ? String(testRes.stderr).slice(0, 4096) : "",
+          causalVerification,
           postTestTreeDigest: jailResult.postPatchTreeDigest,
-          runner: testRes?.runner || (driver.name === "container" ? "container-runner" : "worktree-runner"),
-          executionEnvironment: testRes?.executionEnvironment || (driver.name === "container" ? "container" : "host")
+          runner: testRes?.runner || (isContainer ? "container-runner" : "worktree-runner"),
+          executionEnvironment: testRes?.executionEnvironment || (isContainer ? "container" : "host")
         });
 
         if (session.status === REMEDIATION_STATES.FIXED_PENDING_VERIFY) {
@@ -437,18 +569,23 @@ export class BatchRemediationSession {
             applied: true,
             prePatchTreeDigest: jailResult.prePatchTreeDigest,
             postPatchTreeDigest: jailResult.postPatchTreeDigest,
-            testsPassed: true
+            testsPassed: true,
+            causalVerification
           });
         } else {
           // Roll back uncommitted changes from this failed patch
           gitExec(["reset", "--hard", "HEAD"]);
           gitExec(["clean", "-fd"]);
+          if (isContainer && typeof jail.runInContainer === "function") {
+            try { jail.runInContainer("rm -rf /tmp/* /tmp/.[!.]*", { timeout: 5000 }); } catch {}
+          }
 
           executionResults.push({
             findingId,
             status: session.status,
             applied: true,
-            testsPassed: false
+            testsPassed: false,
+            causalVerification
           });
         }
       }
@@ -607,37 +744,28 @@ export function validateBatchReceipt(receipt) {
   if (!receipt || typeof receipt !== "object") {
     throw new BatchValidationError("Batch receipt must be a non-null object.");
   }
-
   if (receipt.schemaVersion !== BATCH_SCHEMA_VERSION) {
     throw new BatchValidationError(
       `Unsupported batch schema version: '${receipt.schemaVersion}'. Expected '${BATCH_SCHEMA_VERSION}'.`
     );
   }
-
   if (typeof receipt.batchId !== "string" || !receipt.batchId.trim()) {
     throw new BatchValidationError("batchId must be a non-empty string.");
   }
-
   if (!Object.values(BATCH_REMEDIATION_STATES).includes(receipt.status)) {
     throw new BatchValidationError(`Invalid batch status '${receipt.status}'.`);
   }
-
   if (!Object.values(BATCH_VERDICTS).includes(receipt.verdict)) {
     throw new BatchValidationError(`Invalid batch verdict '${receipt.verdict}'.`);
   }
-
   if (!receipt.summary || typeof receipt.summary !== "object") {
     throw new BatchValidationError("summary must be a non-null object.");
   }
-
   if (!Array.isArray(receipt.receipts)) {
     throw new BatchValidationError("receipts must be an array.");
   }
-
-  // Validate every individual receipt
   for (const r of receipt.receipts) {
     validateRemediationReceipt(r);
   }
-
   return true;
 }

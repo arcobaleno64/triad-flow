@@ -440,23 +440,60 @@ export function verifyManifestBundle({
     }
   }
 
+  // Resolve canonical realpath of baseDir for symlink-safe path containment (CWE-59)
+  let realBaseDir;
+  try {
+    realBaseDir = fs.existsSync(resolvedBaseDir) ? fs.realpathSync(resolvedBaseDir) : resolvedBaseDir;
+  } catch {
+    realBaseDir = resolvedBaseDir;
+  }
+
   // 2. Individual artifact file presence and SHA-256 digest check
   for (const [filename, expectedDigest] of Object.entries(manifest.artifacts || {})) {
     // Guard against path traversal attempts or absolute paths
     const normalizedRelative = path.normalize(filename).replace(/^[\\/]+/, "");
-    if (path.isAbsolute(filename) || normalizedRelative.startsWith("..") || filename.includes("..")) {
+    const filePath = path.resolve(resolvedBaseDir, normalizedRelative);
+    const lexicalRel = path.relative(resolvedBaseDir, filePath);
+    if (
+      path.isAbsolute(filename) ||
+      normalizedRelative.startsWith("..") ||
+      filename.includes("..") ||
+      lexicalRel.startsWith("..") ||
+      path.isAbsolute(lexicalRel)
+    ) {
       errors.push(`Prohibited path traversal or absolute path in artifact filename: '${filename}'`);
       continue;
     }
 
-    const filePath = path.join(resolvedBaseDir, normalizedRelative);
-    if (!fs.existsSync(filePath)) {
+    let lstat;
+    try {
+      lstat = fs.lstatSync(filePath);
+    } catch {
       errors.push(`Artifact file missing on disk: '${filename}' (expected at '${filePath}')`);
       continue;
     }
 
+    if (lstat.isSymbolicLink()) {
+      errors.push(`Prohibited symbolic link in artifact filename: '${filename}'`);
+      continue;
+    }
+
+    let realFilePath;
     try {
-      const fileBytes = fs.readFileSync(filePath);
+      realFilePath = fs.realpathSync(filePath);
+    } catch (err) {
+      errors.push(`Failed to resolve canonical path for artifact '${filename}': ${err.message}`);
+      continue;
+    }
+
+    const realRel = path.relative(realBaseDir, realFilePath);
+    if (realRel.startsWith("..") || path.isAbsolute(realRel)) {
+      errors.push(`Prohibited path escape outside bundle directory for artifact '${filename}'`);
+      continue;
+    }
+
+    try {
+      const fileBytes = fs.readFileSync(realFilePath);
       const actualDigest = computeDigest(fileBytes);
       if (actualDigest !== expectedDigest) {
         errors.push(`Digest mismatch for artifact '${filename}': expected ${expectedDigest}, got ${actualDigest}`);
@@ -480,9 +517,18 @@ export function verifyManifestBundle({
 
   // Check receiptDigest & corpusDigest against audit-receipt.json
   const receiptFilePath = path.join(resolvedBaseDir, DEFAULT_ARTIFACT_NAMES.RECEIPT);
-  if (fs.existsSync(receiptFilePath)) {
+  const receiptLstat = fs.lstatSync(receiptFilePath, { throwIfNoEntry: false });
+  if (receiptLstat) {
     try {
-      const receiptRaw = fs.readFileSync(receiptFilePath, "utf8");
+      if (receiptLstat.isSymbolicLink()) {
+        throw new Error("Prohibited symbolic link for audit-receipt.json");
+      }
+      const realReceiptPath = fs.realpathSync(receiptFilePath);
+      const receiptRel = path.relative(realBaseDir, realReceiptPath);
+      if (receiptRel.startsWith("..") || path.isAbsolute(receiptRel)) {
+        throw new Error("audit-receipt.json resolves outside bundle directory");
+      }
+      const receiptRaw = fs.readFileSync(realReceiptPath, "utf8");
       const receiptObj = JSON.parse(receiptRaw);
       let calculatedCanonicalDigest = null;
       try {
@@ -510,9 +556,18 @@ export function verifyManifestBundle({
 
   // 4. Verify summary.md embeds the required provenance digests
   const summaryFilePath = path.join(resolvedBaseDir, DEFAULT_ARTIFACT_NAMES.SUMMARY);
-  if (fs.existsSync(summaryFilePath)) {
+  const summaryLstat = fs.lstatSync(summaryFilePath, { throwIfNoEntry: false });
+  if (summaryLstat) {
     try {
-      const summaryText = fs.readFileSync(summaryFilePath, "utf8");
+      if (summaryLstat.isSymbolicLink()) {
+        throw new Error("Prohibited symbolic link for summary.md");
+      }
+      const realSummaryPath = fs.realpathSync(summaryFilePath);
+      const summaryRel = path.relative(realBaseDir, realSummaryPath);
+      if (summaryRel.startsWith("..") || path.isAbsolute(summaryRel)) {
+        throw new Error("summary.md resolves outside bundle directory");
+      }
+      const summaryText = fs.readFileSync(realSummaryPath, "utf8");
       const requiredTokens = [
         { label: "Run ID", val: meta.runId },
         { label: "Commit SHA", val: meta.commitSha },

@@ -1,6 +1,6 @@
 {
   "name": "@arcobaleno64/triad-flow",
-  "version": "2.7.0",
+  "version": "2.12.0",
   "description": "Deterministic Multi-Agent Consensus & Adaptive Control Core",
   "type": "module",
   "main": "src/cli.mjs",
@@ -29,6 +29,8 @@
     "check-version": "node scripts/bump-version.mjs --check",
     "manifest:generate": "node scripts/generate-manifest-bundle.mjs",
     "manifest:verify": "node scripts/verify-artifact-manifest.mjs",
+    "post-remediation": "node scripts/post-remediation-hook.mjs",
+    "acceptance:runbook": "node scripts/post-remediation-hook.mjs",
     "sbom:generate": "npm sbom --sbom-format=spdx",
     "evidence:0002": "node scripts/assemble-evidence-0002.mjs",
     "evidence:0003": "node scripts/assemble-evidence-0003.mjs",
@@ -37,7 +39,8 @@
     "evidence:0007": "node scripts/assemble-evidence-0007.mjs",
     "evidence:0008": "node scripts/assemble-evidence-0008.mjs",
     "evidence:0009": "node scripts/assemble-evidence-0009.mjs",
-    "evidence:0010": "node scripts/assemble-evidence-0010.mjs"
+    "evidence:0010": "node scripts/assemble-evidence-0010.mjs",
+    "evidence:0011": "node scripts/assemble-evidence-0011.mjs"
   },
   "keywords": [
     "multi-agent",

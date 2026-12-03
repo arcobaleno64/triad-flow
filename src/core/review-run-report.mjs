@@ -10,6 +10,7 @@ import { deepFreeze } from "./consensus-state.mjs";
 
 export const REVIEW_RUN_STATUS = Object.freeze({
   REVIEWED_CLEAN: "reviewed-clean",
+  PRELIMINARY_CLEAN: "preliminary-clean",
   REVIEWED_WITH_FINDINGS: "reviewed-with-findings",
   NO_CHANGES: "no-changes",
   INCOMPLETE: "incomplete",
@@ -20,6 +21,7 @@ export const REVIEW_RUN_STATUS = Object.freeze({
 export const STATUS_EXIT_CODES = Object.freeze({
   [REVIEW_RUN_STATUS.REVIEWED_CLEAN]: 0,
   [REVIEW_RUN_STATUS.NO_CHANGES]: 0,
+  [REVIEW_RUN_STATUS.PRELIMINARY_CLEAN]: 1,
   [REVIEW_RUN_STATUS.REVIEWED_WITH_FINDINGS]: 1,
   [REVIEW_RUN_STATUS.INCOMPLETE]: 1,
   [REVIEW_RUN_STATUS.CONFIGURATION_ERROR]: 2,
@@ -30,7 +32,7 @@ export const STATUS_EXIT_CODES = Object.freeze({
  * Builds an auditable, canonical review-run.json report.
  * Notice: This artifact is strictly an audit log and cannot be reused as an in-process capability.
  */
-export const TOOL_VERSION = "2.7.0";
+export const TOOL_VERSION = "2.12.0";
 
 export function buildReviewRunReport(params = {}) {
   const {
@@ -123,7 +125,11 @@ export function buildReviewRunReport(params = {}) {
     } : null,
     gate: gate ? {
       decision: String(gate.decision || "block"),
-      reason: String(gate.reason || "")
+      reason: String(gate.reason || ""),
+      advisoryFindings: Array.isArray(gate.advisoryFindings)
+        ? gate.advisoryFindings.map(a => (typeof a === "object" && a !== null ? { ...a } : a))
+        : [],
+      ...(gate.preliminary !== undefined ? { preliminary: Boolean(gate.preliminary) } : {})
     } : null,
     error: error ? String(error) : null
   };

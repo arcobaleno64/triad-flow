@@ -1,306 +1,716 @@
 {
-  "schemaVersion": "1.0.0",
-  "runId": "dogfood-1790869820606",
-  "timestamp": "2026-10-01T15:50:20.606Z",
+  "schemaVersion": "1.1.0",
+  "runId": "dogfood-1794405944634-03c795d8-4864-45e4-bd5d-baeb2e62cb58",
+  "gate": {
+    "decision": "block",
+    "reason": "Tier 1 high-risk policy: Unresolved security context gap (GLOBAL_AST_CONTEXT_CEILING_EXCEEDED) blocks merge."
+  },
+  "summary": {
+    "cleanChallengeStatus": "UNCERTAIN",
+    "decision": "block"
+  },
+  "isExecutionComplete": false,
+  "executionMode": "mock",
+  "runStartedAt": "2026-11-11T14:05:44.633Z",
+  "timestamp": "2026-11-11T14:05:56.322Z",
   "track": "Track D1: SHADOW_DOGFOOD",
   "authority": "NONE (ADVISORY_ONLY)",
-  "triadFlowVersion": "2.5.1",
+  "triadFlowVersion": "2.11.0",
+  "runContext": {
+    "runId": "dogfood-1794405944634-03c795d8-4864-45e4-bd5d-baeb2e62cb58",
+    "headSha": "88a574639c89373814e0ffdf4c4f515f64650194",
+    "contentDigest": "d3bca7cda7387377566bad42043d440240b9f05767ba0a582d484a3dfb757485",
+    "patchObjective": "",
+    "objectiveContract": null,
+    "exclusions": []
+  },
   "repository": {
-    "commitSha": "3baa24f70c9493f72cb25302daeabbb0bbb95b6f",
-    "branch": "fix/v2.7-gate-policy-and-json-robustness",
-    "base": "main",
+    "name": "arcobaleno64/triad-flow",
+    "commitSha": "88a574639c89373814e0ffdf4c4f515f64650194",
+    "branch": "main",
+    "base": "origin/main",
     "head": "HEAD"
   },
   "changeSetSummary": {
-    "totalFiles": 5,
-    "totalAdditions": 159,
-    "totalDeletions": 39,
-    "riskTier": 2,
+    "totalFiles": 43,
+    "totalAdditions": 11913,
+    "totalDeletions": 118,
+    "riskTier": 1,
     "files": [
       {
-        "path": "docs/benchmarks/tf-oss-v1-v2.7-live-evaluation.md",
-        "additions": 22,
-        "deletions": 16
+        "path": ".gitignore",
+        "additions": 1,
+        "deletions": 0,
+        "riskTier": 2
       },
       {
-        "path": "src/adapters/provider-contract.mjs",
-        "additions": 99,
-        "deletions": 21
+        "path": "assets/logo-transparent.svg",
+        "additions": 41,
+        "deletions": 0,
+        "riskTier": 2
       },
       {
-        "path": "src/adapters/review-prompts.mjs",
-        "additions": 8,
-        "deletions": 0
+        "path": "assets/logo-triad-opt1-mobius.svg",
+        "additions": 53,
+        "deletions": 0,
+        "riskTier": 2
       },
       {
-        "path": "src/core/harness.mjs",
-        "additions": 8,
-        "deletions": 2
+        "path": "assets/logo-triad-opt2-vortex.svg",
+        "additions": 46,
+        "deletions": 0,
+        "riskTier": 2
       },
       {
-        "path": "tests/cli-transport.test.mjs",
-        "additions": 22,
-        "deletions": 0
+        "path": "assets/logo-triad-opt3-delta-harness.svg",
+        "additions": 44,
+        "deletions": 0,
+        "riskTier": 2
+      },
+      {
+        "path": "assets/logo-triad-opt4-graph-stream.svg",
+        "additions": 58,
+        "deletions": 0,
+        "riskTier": 2
+      },
+      {
+        "path": "assets/logo-triad-opt5-quorum-rings.svg",
+        "additions": 42,
+        "deletions": 0,
+        "riskTier": 2
+      },
+      {
+        "path": "assets/logo-triad-opt6-fin-cascade.svg",
+        "additions": 43,
+        "deletions": 0,
+        "riskTier": 2
+      },
+      {
+        "path": "assets/logo-triad-opt7-prism-refract.svg",
+        "additions": 50,
+        "deletions": 0,
+        "riskTier": 2
+      },
+      {
+        "path": "assets/logo-triad-opt8-minimal-badge.svg",
+        "additions": 38,
+        "deletions": 0,
+        "riskTier": 2
+      },
+      {
+        "path": "assets/logo.svg",
+        "additions": 59,
+        "deletions": 0,
+        "riskTier": 2
+      },
+      {
+        "path": "docs/rfcs/rfc-028-01-container-sandbox-pool.md",
+        "additions": 253,
+        "deletions": 0,
+        "riskTier": 2
+      },
+      {
+        "path": "docs/rfcs/rfc-028-02-distributed-swarm-orchestrator.md",
+        "additions": 248,
+        "deletions": 0,
+        "riskTier": 2
+      },
+      {
+        "path": "docs/rfcs/rfc-028-03-active-poc-synthesizer.md",
+        "additions": 196,
+        "deletions": 0,
+        "riskTier": 2
+      },
+      {
+        "path": "docs/rfcs/rfc-028-04-taxonomy-quorum-calibration.md",
+        "additions": 244,
+        "deletions": 0,
+        "riskTier": 2
+      },
+      {
+        "path": "docs/roadmap/v2.12-milestone-roadmap.md",
+        "additions": 25,
+        "deletions": 21,
+        "riskTier": 2
+      },
+      {
+        "path": "package.json",
+        "additions": 2,
+        "deletions": 0,
+        "riskTier": 2
+      },
+      {
+        "path": "scripts/dogfood-review.mjs",
+        "additions": 47,
+        "deletions": 8,
+        "riskTier": 2
+      },
+      {
+        "path": "scripts/post-remediation-hook.mjs",
+        "additions": 284,
+        "deletions": 0,
+        "riskTier": 2
+      },
+      {
+        "path": "src/adapters/cli-transport.mjs",
+        "additions": 33,
+        "deletions": 22,
+        "riskTier": 1
+      },
+      {
+        "path": "src/adapters/mock-provider-sandbox.mjs",
+        "additions": 38,
+        "deletions": 11,
+        "riskTier": 1
+      },
+      {
+        "path": "src/cli.mjs",
+        "additions": 535,
+        "deletions": 4,
+        "riskTier": 2
+      },
+      {
+        "path": "src/core/acceptance-runbook.mjs",
+        "additions": 148,
+        "deletions": 0,
+        "riskTier": 1
+      },
+      {
+        "path": "src/core/batch-remediation.mjs",
+        "additions": 118,
+        "deletions": 14,
+        "riskTier": 1
+      },
+      {
+        "path": "src/core/controlled-remediation.mjs",
+        "additions": 195,
+        "deletions": 24,
+        "riskTier": 1
+      },
+      {
+        "path": "src/core/multi-language-remediation.mjs",
+        "additions": 13,
+        "deletions": 0,
+        "riskTier": 1
+      },
+      {
+        "path": "src/core/poc-synthesizer.mjs",
+        "additions": 1635,
+        "deletions": 0,
+        "riskTier": 1
+      },
+      {
+        "path": "src/core/sandbox-driver.mjs",
+        "additions": 87,
+        "deletions": 13,
+        "riskTier": 1
+      },
+      {
+        "path": "src/core/sandbox-pool.mjs",
+        "additions": 1640,
+        "deletions": 0,
+        "riskTier": 1
+      },
+      {
+        "path": "src/core/swarm-orchestrator.mjs",
+        "additions": 1125,
+        "deletions": 0,
+        "riskTier": 1
+      },
+      {
+        "path": "src/core/taxonomy-quorum.mjs",
+        "additions": 754,
+        "deletions": 0,
+        "riskTier": 1
+      },
+      {
+        "path": "tests/acceptance-runbook.test.mjs",
+        "additions": 68,
+        "deletions": 0,
+        "riskTier": 2
+      },
+      {
+        "path": "tests/cli-phase4.test.mjs",
+        "additions": 119,
+        "deletions": 0,
+        "riskTier": 2
+      },
+      {
+        "path": "tests/controlled-remediation.test.mjs",
+        "additions": 93,
+        "deletions": 0,
+        "riskTier": 2
+      },
+      {
+        "path": "tests/dogfood-review.test.mjs",
+        "additions": 140,
+        "deletions": 0,
+        "riskTier": 2
+      },
+      {
+        "path": "tests/e2e-four-pillars.test.mjs",
+        "additions": 305,
+        "deletions": 0,
+        "riskTier": 2
+      },
+      {
+        "path": "tests/multi-language-remediation.test.mjs",
+        "additions": 1,
+        "deletions": 1,
+        "riskTier": 2
+      },
+      {
+        "path": "tests/poc-synthesizer.test.mjs",
+        "additions": 590,
+        "deletions": 0,
+        "riskTier": 2
+      },
+      {
+        "path": "tests/post-remediation-hook.test.mjs",
+        "additions": 167,
+        "deletions": 0,
+        "riskTier": 2
+      },
+      {
+        "path": "tests/real-oss-v2.test.mjs",
+        "additions": 49,
+        "deletions": 0,
+        "riskTier": 2
+      },
+      {
+        "path": "tests/sandbox-pool.test.mjs",
+        "additions": 1153,
+        "deletions": 0,
+        "riskTier": 2
+      },
+      {
+        "path": "tests/swarm-orchestrator.test.mjs",
+        "additions": 684,
+        "deletions": 0,
+        "riskTier": 2
+      },
+      {
+        "path": "tests/taxonomy-quorum.test.mjs",
+        "additions": 449,
+        "deletions": 0,
+        "riskTier": 2
       }
-    ]
+    ],
+    "excludedFiles": []
   },
   "providerTelemetry": {
     "agy": {
+      "provider": "agy",
       "family": "google",
       "model": "gemini-3.8-flash",
       "executionStatus": "empty",
       "findingsCount": 0,
-      "latencyMs": 148250
+      "latencyMs": 12,
+      "stagedFallbackUsed": false,
+      "stagedTimeoutCount": 0
     },
     "claude": {
+      "provider": "claude",
       "family": "anthropic",
       "model": "claude-5.5-sonnet",
-      "executionStatus": "success",
-      "findingsCount": 4,
-      "latencyMs": 57774
+      "executionStatus": "empty",
+      "findingsCount": 0,
+      "latencyMs": 8,
+      "stagedFallbackUsed": false,
+      "stagedTimeoutCount": 0
     },
     "codex": {
+      "provider": "codex",
       "family": "openai",
       "model": "gpt-6.1-sol",
-      "executionStatus": "auth_failure",
+      "executionStatus": "empty",
       "findingsCount": 0,
-      "latencyMs": 128265
+      "latencyMs": 5,
+      "stagedFallbackUsed": false,
+      "stagedTimeoutCount": 0
     }
   },
   "consensus": {
-    "verdict": "needs-attention",
+    "verdict": "approve",
     "quorumReached": true,
-    "totalFindings": 4,
-    "findings": [
-      {
-        "title": "extractJsonFromText 步驟 3 以 lastIndexOf('{') 選根物件，會回傳錯誤的子物件並靜默丟失 findings",
-        "severity": "high",
-        "file": "src/adapters/provider-contract.mjs",
-        "line": 372,
-        "corroborations": 1,
-        "sources": [
-          "claude"
-        ]
-      },
-      {
-        "title": "尾逗號清理的 regex 會改寫 JSON 字串值內部的內容",
-        "severity": "low",
-        "file": "src/adapters/provider-contract.mjs",
-        "line": 291,
-        "corroborations": 1,
-        "sources": [
-          "claude"
-        ]
-      },
-      {
-        "title": "失敗結果新增未經長度限制、未經遮蔽的 rawOutput，可能把機密帶進報告與日誌",
-        "severity": "low",
-        "file": "src/adapters/provider-contract.mjs",
-        "line": 121,
-        "corroborations": 1,
-        "sources": [
-          "claude"
-        ]
-      },
-      {
-        "title": "嚴重度校準提示自相矛盾：medium 列有 DoS，MANDATORY 條款卻要求任何 DoS 一律為 high 或 critical",
-        "severity": "low",
-        "file": "src/adapters/review-prompts.mjs",
-        "line": 270,
-        "corroborations": 1,
-        "sources": [
-          "claude"
-        ]
-      }
-    ]
+    "totalFindings": 0,
+    "findings": []
   },
   "advisoryGate": {
     "decision": "block",
-    "reason": "Found 1 critical/high severity findings. Merge blocked.",
+    "reason": "Tier 1 high-risk policy: Unresolved security context gap (GLOBAL_AST_CONTEXT_CEILING_EXCEEDED) blocks merge.",
+    "preVerificationDecision": "block",
     "effectiveMergeAuthority": "NONE",
-    "mergeBlockedInProduction": true
+    "simulatedGateBlock": true,
+    "mergeBlockedInProduction": false
   },
   "telemetryMetrics": {
-    "totalDurationMs": 148250,
-    "avgProviderLatencyMs": 111430,
+    "totalDurationMs": 10640,
+    "reviewerPhaseDurationMs": 10604,
+    "avgProviderLatencyMs": 8,
     "executionComplete": false,
+    "cleanChallengeAttempted": true,
+    "cleanChallengeDurationMs": 33,
+    "cleanChallengeStatus": "SUCCESS",
     "malformedOutputCount": 0,
+    "reviewerTimeoutCount": 0,
+    "verifierTimeoutCount": 0,
+    "chunkTimeoutCount": 0,
+    "providerTimeoutCount": 0,
     "timeoutCount": 0,
-    "authFailureCount": 1
+    "timeoutCycle": false,
+    "authFailureCount": 0,
+    "otherFailureCount": 0,
+    "stagedFallbackUsed": false,
+    "chunkCount": null,
+    "phaseMetrics": {
+      "platform": "win32",
+      "transport": "argv",
+      "budgetAllocatedMs": 30000,
+      "globalDeadlineRemainingMs": 19396,
+      "stagedFallbackUsed": false,
+      "chunkCount": null,
+      "maxConcurrency": 1,
+      "feasibility": {
+        "isFeasible": true,
+        "reason": "Direct review unchunked"
+      }
+    }
   },
   "verificationRecord": {
     "schemaVersion": "1.0.0",
-    "verifiedAt": "2026-10-01T15:50:20.605Z",
-    "changeSetDigest": "sha256:45d9d2fef96ae0089dd19f90f46d28407a052e172263dfae43b1906ac4e295c5",
+    "verifiedAt": "2026-11-11T14:05:56.315Z",
+    "changeSetDigest": "sha256:d3bca7cda7387377566bad42043d440240b9f05767ba0a582d484a3dfb757485",
+    "headSha": "88a574639c89373814e0ffdf4c4f515f64650194",
+    "runId": "dogfood-1794405944634-03c795d8-4864-45e4-bd5d-baeb2e62cb58",
+    "exclusions": [],
+    "verificationMode": "clean_challenge",
+    "overallStatus": "UNCERTAIN",
+    "contextGaps": [
+      {
+        "symbol": "verifyDifferentialSync",
+        "file": "src/core/poc-synthesizer.mjs",
+        "reason": "GLOBAL_AST_CONTEXT_CEILING_EXCEEDED",
+        "category": "input_validation",
+        "impact": "Global 8 KB AST context ceiling reached (7346 bytes used); sensitive callee omitted."
+      },
+      {
+        "symbol": "DifferentialVerificationError",
+        "file": "src/core/poc-synthesizer.mjs",
+        "reason": "GLOBAL_AST_CONTEXT_CEILING_EXCEEDED",
+        "category": "error_handling",
+        "impact": "Global 8 KB AST context ceiling reached (7346 bytes used); sensitive callee omitted."
+      },
+      {
+        "symbol": "PoCExecutionTimeoutError",
+        "file": "src/core/poc-synthesizer.mjs",
+        "reason": "GLOBAL_AST_CONTEXT_CEILING_EXCEEDED",
+        "category": "error_handling",
+        "impact": "Global 8 KB AST context ceiling reached (7346 bytes used); sensitive callee omitted."
+      },
+      {
+        "symbol": "verifyEgressDenial",
+        "file": "src/core/sandbox-driver.mjs",
+        "reason": "GLOBAL_AST_CONTEXT_CEILING_EXCEEDED",
+        "category": "input_validation",
+        "impact": "Global 8 KB AST context ceiling reached (7346 bytes used); sensitive callee omitted."
+      },
+      {
+        "symbol": "SandboxSecurityViolationError",
+        "file": "src/core/sandbox-driver.mjs",
+        "reason": "GLOBAL_AST_CONTEXT_CEILING_EXCEEDED",
+        "category": "error_handling",
+        "impact": "Global 8 KB AST context ceiling reached (7346 bytes used); sensitive callee omitted."
+      },
+      {
+        "symbol": "SandboxUnavailableError",
+        "file": "src/core/sandbox-driver.mjs",
+        "reason": "GLOBAL_AST_CONTEXT_CEILING_EXCEEDED",
+        "category": "error_handling",
+        "impact": "Global 8 KB AST context ceiling reached (7346 bytes used); sensitive callee omitted."
+      },
+      {
+        "symbol": "PoolDisposedError",
+        "file": "src/core/sandbox-pool.mjs",
+        "reason": "GLOBAL_AST_CONTEXT_CEILING_EXCEEDED",
+        "category": "error_handling",
+        "impact": "Global 8 KB AST context ceiling reached (7346 bytes used); sensitive callee omitted."
+      },
+      {
+        "symbol": "PoolCapacityExceededError",
+        "file": "src/core/sandbox-pool.mjs",
+        "reason": "GLOBAL_AST_CONTEXT_CEILING_EXCEEDED",
+        "category": "error_handling",
+        "impact": "Global 8 KB AST context ceiling reached (7346 bytes used); sensitive callee omitted."
+      },
+      {
+        "symbol": "PoolAcquireTimeoutError",
+        "file": "src/core/sandbox-pool.mjs",
+        "reason": "GLOBAL_AST_CONTEXT_CEILING_EXCEEDED",
+        "category": "error_handling",
+        "impact": "Global 8 KB AST context ceiling reached (7346 bytes used); sensitive callee omitted."
+      },
+      {
+        "symbol": "PoolError",
+        "file": "src/core/sandbox-pool.mjs",
+        "reason": "GLOBAL_AST_CONTEXT_CEILING_EXCEEDED",
+        "category": "error_handling",
+        "impact": "Global 8 KB AST context ceiling reached (7346 bytes used); sensitive callee omitted."
+      },
+      {
+        "symbol": "getSafeChunkLimit",
+        "file": "src/core/chunk-manager.mjs",
+        "reason": "GLOBAL_AST_CONTEXT_CEILING_EXCEEDED",
+        "category": "input_validation",
+        "impact": "Global 8 KB AST context ceiling reached (7346 bytes used); sensitive callee omitted."
+      },
+      {
+        "symbol": "ReceiptChainTamperedError",
+        "file": "src/core/swarm-orchestrator.mjs",
+        "reason": "GLOBAL_AST_CONTEXT_CEILING_EXCEEDED",
+        "category": "error_handling",
+        "impact": "Global 8 KB AST context ceiling reached (7346 bytes used); sensitive callee omitted."
+      },
+      {
+        "symbol": "recordFailure",
+        "file": "src/core/swarm-orchestrator.mjs",
+        "reason": "GLOBAL_AST_CONTEXT_CEILING_EXCEEDED",
+        "category": "error_handling",
+        "impact": "Global 8 KB AST context ceiling reached (7346 bytes used); sensitive callee omitted."
+      },
+      {
+        "symbol": "CircuitBreakerOpenError",
+        "file": "src/core/swarm-orchestrator.mjs",
+        "reason": "GLOBAL_AST_CONTEXT_CEILING_EXCEEDED",
+        "category": "error_handling",
+        "impact": "Global 8 KB AST context ceiling reached (7346 bytes used); sensitive callee omitted."
+      },
+      {
+        "symbol": "SwarmTimeoutError",
+        "file": "src/core/swarm-orchestrator.mjs",
+        "reason": "GLOBAL_AST_CONTEXT_CEILING_EXCEEDED",
+        "category": "error_handling",
+        "impact": "Global 8 KB AST context ceiling reached (7346 bytes used); sensitive callee omitted."
+      },
+      {
+        "symbol": "extractCweTokens",
+        "file": "src/core/scoring.mjs",
+        "reason": "GLOBAL_AST_CONTEXT_CEILING_EXCEEDED",
+        "category": "security",
+        "impact": "Global 8 KB AST context ceiling reached (7346 bytes used); sensitive callee omitted."
+      },
+      {
+        "symbol": "createQuorumPolicy",
+        "file": "src/core/taxonomy-quorum.mjs",
+        "reason": "GLOBAL_AST_CONTEXT_CEILING_EXCEEDED",
+        "category": "security",
+        "impact": "Global 8 KB AST context ceiling reached (7346 bytes used); sensitive callee omitted."
+      },
+      {
+        "symbol": "map",
+        "qualifier": "envAllowlist",
+        "reason": "EXTERNAL_CALLEE_UNRESOLVED",
+        "file": "src/adapters/cli-transport.mjs",
+        "line": 313,
+        "category": "security",
+        "impact": "Referenced qualified callee 'envAllowlist.map' definition not found in modified file on sensitive execution path"
+      },
+      {
+        "symbol": "has",
+        "qualifier": "allowedSet",
+        "reason": "EXTERNAL_CALLEE_UNRESOLVED",
+        "file": "src/adapters/cli-transport.mjs",
+        "line": 319,
+        "category": "security",
+        "impact": "Referenced qualified callee 'allowedSet.has' definition not found in modified file on sensitive execution path"
+      },
+      {
+        "symbol": "some",
+        "qualifier": "AUTH_ERROR_PATTERNS",
+        "reason": "EXTERNAL_CALLEE_UNRESOLVED",
+        "file": "src/adapters/cli-transport.mjs",
+        "line": 383,
+        "category": "security",
+        "impact": "Referenced qualified callee 'AUTH_ERROR_PATTERNS.some' definition not found in modified file on sensitive execution path"
+      },
+      {
+        "symbol": "validateProviderOutput",
+        "reason": "CALLEE_TRUNCATED_ELIDED",
+        "category": "input_validation",
+        "file": "src/adapters/provider-contract.mjs",
+        "line": 236,
+        "impact": "Sensitive callee 'validateProviderOutput' body was truncated (signature_and_guards) due to budget limits; implementation completeness unverified on sensitive execution path"
+      },
+      {
+        "symbol": "verifyDifferentialSync",
+        "qualifier": "synthesizer",
+        "reason": "CALLEE_TRUNCATED_ELIDED",
+        "category": "input_validation",
+        "file": "src/core/poc-synthesizer.mjs",
+        "line": 1122,
+        "impact": "Sensitive callee 'synthesizer.verifyDifferentialSync' body was truncated (signature_and_guards) due to budget limits; implementation completeness unverified on sensitive execution path"
+      },
+      {
+        "symbol": "recordDeterministicChecks",
+        "qualifier": "session",
+        "reason": "CALLEE_TRUNCATED_ELIDED",
+        "category": "input_validation",
+        "file": "src/core/controlled-remediation.mjs",
+        "line": 1418,
+        "impact": "Sensitive callee 'session.recordDeterministicChecks' body was truncated (signature_and_guards) due to budget limits; implementation completeness unverified on sensitive execution path"
+      },
+      {
+        "symbol": "verifyEgressDenial",
+        "qualifier": "this",
+        "reason": "CALLEE_TRUNCATED_ELIDED",
+        "category": "input_validation",
+        "file": "src/core/sandbox-driver.mjs",
+        "line": 414,
+        "impact": "Sensitive callee 'this.verifyEgressDenial' body was truncated (signature_and_guards) due to budget limits; implementation completeness unverified on sensitive execution path"
+      },
+      {
+        "symbol": "reject",
+        "reason": "UNRESOLVED_SYMBOL",
+        "file": "src/core/sandbox-pool.mjs",
+        "line": 734,
+        "category": "error_handling",
+        "impact": "Referenced callee definition not found in modified file on sensitive execution path"
+      },
+      {
+        "symbol": "reject",
+        "qualifier": "req",
+        "reason": "EXTERNAL_CALLEE_UNRESOLVED",
+        "file": "src/core/sandbox-pool.mjs",
+        "line": 794,
+        "category": "error_handling",
+        "impact": "Referenced qualified callee 'req.reject' definition not found in modified file on sensitive execution path"
+      },
+      {
+        "symbol": "DaemonExecutionError",
+        "reason": "EXTRACTION_QUOTA_EXCEEDED",
+        "category": "error_handling",
+        "file": "src/core/sandbox-pool.mjs",
+        "line": 891,
+        "impact": "Extraction quota exceeded; sensitive callee 'DaemonExecutionError' on critical execution path not extracted."
+      },
+      {
+        "symbol": "verifyEgress",
+        "reason": "EXTRACTION_QUOTA_EXCEEDED",
+        "category": "input_validation",
+        "file": "src/core/sandbox-pool.mjs",
+        "line": 1181,
+        "impact": "Extraction quota exceeded; sensitive callee 'verifyEgress' on critical execution path not extracted."
+      },
+      {
+        "symbol": "SandboxSecurityViolationError",
+        "reason": "EXTRACTION_QUOTA_EXCEEDED",
+        "category": "error_handling",
+        "file": "src/core/sandbox-pool.mjs",
+        "line": 1197,
+        "impact": "Extraction quota exceeded; sensitive callee 'SandboxSecurityViolationError' on critical execution path not extracted."
+      },
+      {
+        "symbol": "verify",
+        "qualifier": "crypto",
+        "reason": "EXTERNAL_CALLEE_UNRESOLVED",
+        "file": "src/core/swarm-orchestrator.mjs",
+        "line": 625,
+        "category": "input_validation",
+        "impact": "External imported callee definition unavailable on sensitive execution path"
+      },
+      {
+        "symbol": "reject",
+        "reason": "UNRESOLVED_SYMBOL",
+        "file": "src/core/swarm-orchestrator.mjs",
+        "line": 763,
+        "category": "error_handling",
+        "impact": "Referenced callee definition not found in modified file on sensitive execution path"
+      },
+      {
+        "symbol": "recordFailure",
+        "qualifier": "this",
+        "reason": "EXTRACTION_QUOTA_EXCEEDED",
+        "category": "error_handling",
+        "file": "src/core/swarm-orchestrator.mjs",
+        "line": 785,
+        "impact": "Extraction quota exceeded; sensitive callee 'recordFailure' on critical execution path not extracted."
+      },
+      {
+        "symbol": "getCircuitBreakerStatus",
+        "reason": "EXTRACTION_QUOTA_EXCEEDED",
+        "category": "error_handling",
+        "file": "src/core/swarm-orchestrator.mjs",
+        "line": 856,
+        "impact": "Extraction quota exceeded; sensitive callee 'getCircuitBreakerStatus' on critical execution path not extracted."
+      },
+      {
+        "symbol": "verifyReceiptChain",
+        "reason": "EXTRACTION_QUOTA_EXCEEDED",
+        "category": "input_validation",
+        "file": "src/core/swarm-orchestrator.mjs",
+        "line": 1009,
+        "impact": "Extraction quota exceeded; sensitive callee 'verifyReceiptChain' on critical execution path not extracted."
+      },
+      {
+        "symbol": "verifyCoverageCompleteness",
+        "reason": "EXTRACTION_QUOTA_EXCEEDED",
+        "category": "input_validation",
+        "file": "src/core/swarm-orchestrator.mjs",
+        "line": 1015,
+        "impact": "Extraction quota exceeded; sensitive callee 'verifyCoverageCompleteness' on critical execution path not extracted."
+      },
+      {
+        "symbol": "createQuorumPolicy",
+        "reason": "CALLEE_TRUNCATED_ELIDED",
+        "category": "security",
+        "file": "src/core/taxonomy-quorum.mjs",
+        "line": 649,
+        "impact": "Sensitive callee 'createQuorumPolicy' body was truncated (signature_and_guards) due to budget limits; implementation completeness unverified on sensitive execution path"
+      },
+      {
+        "symbol": "validateProviderOutput",
+        "file": "src/adapters/provider-contract.mjs",
+        "reason": "GLOBAL_AST_CONTEXT_CEILING_EXCEEDED",
+        "category": "input_validation",
+        "impact": "Global 8 KB AST context ceiling reached; sensitive callee omitted during budget allocation."
+      },
+      {
+        "symbol": "_validateProviderKey",
+        "file": "src/adapters/mock-provider-sandbox.mjs",
+        "reason": "GLOBAL_AST_CONTEXT_CEILING_EXCEEDED",
+        "category": "input_validation",
+        "impact": "Global 8 KB AST context ceiling reached; sensitive callee omitted during budget allocation."
+      }
+    ],
     "producer": {
       "providerName": "tri-party-quorum",
-      "findingsCount": 4,
-      "findings": [
-        {
-          "title": "extractJsonFromText 步驟 3 以 lastIndexOf('{') 選根物件，會回傳錯誤的子物件並靜默丟失 findings",
-          "severity": "high",
-          "file": "src/adapters/provider-contract.mjs",
-          "line_start": 372,
-          "line_end": 382,
-          "ruleId": "JSON-EXTRACT-WRONG-ROOT",
-          "cwe": "CWE-693",
-          "type": "fail-open-parsing",
-          "recommendation": "不要用最靠近 \"findings\" 的前一個 '{' 當根物件。改為從每個頂層 '{' 候選起算，用 findMatchingBrace 取得完整物件，再選出 JSON.parse 後own property 含 findings 陣列的那個。若回傳物件沒有 findings 陣列，必須視為解析失敗，不可當成零 findings。另外要補一條測試：根物件中 \"coverage\" 排在 \"findings\" 之前，且前言或後記含 \"findings\" 字樣。",
-          "sources": [
-            "claude"
-          ],
-          "corroborations": 1
-        },
-        {
-          "title": "尾逗號清理的 regex 會改寫 JSON 字串值內部的內容",
-          "severity": "low",
-          "file": "src/adapters/provider-contract.mjs",
-          "line_start": 291,
-          "line_end": 292,
-          "ruleId": "JSON-SANITIZE-STRING-MUTATION",
-          "cwe": "CWE-116",
-          "type": "data-integrity",
-          "recommendation": "不要對整段文字做 regex 取代。改用能略過字串字面值的小型掃描器，只移除字串外部的尾逗號。若不做，至少要在回報中標示該輸出經過修補。目前 evidenceSnippet 或 title 內含 ',}' 或 ',]' 的合法內容，在首次 parse 失敗後會被靜默竄改。",
-          "sources": [
-            "claude"
-          ],
-          "corroborations": 1
-        },
-        {
-          "title": "失敗結果新增未經長度限制、未經遮蔽的 rawOutput，可能把機密帶進報告與日誌",
-          "severity": "low",
-          "file": "src/adapters/provider-contract.mjs",
-          "line_start": 121,
-          "line_end": 134,
-          "ruleId": "RAW-OUTPUT-UNREDACTED",
-          "cwe": "CWE-532",
-          "type": "information-disclosure",
-          "recommendation": "在 rawOutput 進入結果物件前，先套用專案既有的多模式機密遮蔽，並截斷到固定上限（例如 4 KB）。確認 SARIF 與報告產生器不會原樣輸出這個欄位，並補上相應測試。",
-          "sources": [
-            "claude"
-          ],
-          "corroborations": 1
-        },
-        {
-          "title": "嚴重度校準提示自相矛盾：medium 列有 DoS，MANDATORY 條款卻要求任何 DoS 一律為 high 或 critical",
-          "severity": "low",
-          "file": "src/adapters/review-prompts.mjs",
-          "line_start": 270,
-          "line_end": 276,
-          "ruleId": "PROMPT-SEVERITY-CONTRADICTION",
-          "type": "logic",
-          "recommendation": "統一 DoS 的分級準則：區分指數級回溯與線性放大。MANDATORY 條款只適用於已驗證且攻擊者可控的情形，並移除 'MUST be assigned high' 這種會系統性膨脹嚴重度的措辭。因為 tier 1 現在對任何 finding 都 block，嚴重度膨脹會直接放大誤擋。",
-          "sources": [
-            "claude"
-          ],
-          "corroborations": 1
-        }
-      ]
+      "findingsCount": 0,
+      "findings": []
     },
     "verifier": {
       "providerName": "claude",
-      "modelName": "claude-5.5-sonnet",
+      "modelName": "claude-mock",
       "actualModel": {
         "source": "reported",
-        "value": "claude-5.5-sonnet"
+        "value": "claude-5.5-sonnet (independent_verifier_stage)"
       },
       "usage": {
-        "completionTokens": null,
-        "promptTokens": null,
-        "totalTokens": null,
-        "usageSource": "unavailable"
+        "completionTokens": 50,
+        "promptTokens": 100,
+        "totalTokens": 150,
+        "usageSource": "authoritative"
       }
     },
-    "evaluations": [
-      {
-        "findingId": "finding-1",
-        "verdict": "SUPPORTED",
-        "classification": "SUPPORTED",
-        "locatorAccurate": true,
-        "typeAccurate": true,
-        "severityAccurate": true,
-        "reasoning": "步驟 3 用 trimmed.lastIndexOf('{', findingsTokenIdx) 選根物件。若根物件中 \"coverage\": {...} 排在 \"findings\" 之前，且前後有說明文字（因此步驟 1 的直接 parse 與步驟 2 的 fence 都失敗），最靠近 \"findings\" 的前一個 '{' 會是 coverage 子物件的起點。findMatchingBrace 會回傳該子物件的結尾，JSON.parse 成功，函式回傳 {coveredFiles, omittedFiles}，裡面沒有 findings 陣列。呼叫端看到的是沒有 findings 的物件，等於零 findings，而 Tier-1 gate 可能因此 approve。新增測試只涵蓋 \"findings\" 在 \"coverage\" 之前的順序，沒有涵蓋這個失敗情境。行號 372-382 對應步驟 3 區塊（註解到 closeBrace 檢查），位置正確。嚴重度 high 的依據是：解析錯誤不會報錯，而是靜默丟失 findings，造成 fail-open。CWE-693 是近似分類，但可接受。",
-        "dissent": null
-      },
-      {
-        "findingId": "finding-2",
-        "verdict": "SUPPORTED",
-        "classification": "SUPPORTED",
-        "locatorAccurate": true,
-        "typeAccurate": true,
-        "severityAccurate": true,
-        "reasoning": "tryParseJsonCandidate 在第一次 JSON.parse 失敗後，對整段文字執行 replace(/,(\\s*[}\\]])/g, \"$1\")，沒有跳過字串字面值。若合法字串值（例如 evidenceSnippet 內含 \"a,}\" 或 \"x, ]\"）出現在其他位置語法錯誤的輸出中，內容會被靜默改寫。行號 291-292 是「Try cleaning」註解與 try 開頭，實際的 regex 位於其後一行（約 293），差一至兩行，但仍在同一個 catch 區塊內，可接受。low 的嚴重度合理，因為只有在首次 parse 失敗且字串內恰好含這類序列時才會發生。",
-        "dissent": null
-      },
-      {
-        "findingId": "finding-3",
-        "verdict": "INSUFFICIENT_EVIDENCE",
-        "classification": "UNVERIFIABLE",
-        "locatorAccurate": true,
-        "typeAccurate": true,
-        "severityAccurate": true,
-        "reasoning": "diff 確實在兩個失敗回傳路徑（約第 121 行與第 134 行）新增 rawOutput 欄位，沒有長度上限，也沒有遮蔽，行號正確。但 diff 看不出這個欄位下游如何被使用：SARIF、報告產生器與日誌是否會原樣輸出，或其上游是否已做 redaction，都無法確認。專案宣稱有 multi-pattern secret redaction，但 diff 沒有顯示該機制是否套用在這條路徑。「帶進報告與日誌」這個核心主張缺乏 diff 證據，因此不能判定為 SUPPORTED，也不能駁回。新增欄位本身未經限制是事實，low 的嚴重度在潛在風險下合理。",
-        "dissent": "diff 確實在兩個失敗回傳路徑（約第 121 行與第 134 行）新增 rawOutput 欄位，沒有長度上限，也沒有遮蔽，行號正確。但 diff 看不出這個欄位下游如何被使用：SARIF、報告產生器與日誌是否會原樣輸出，或其上游是否已做 redaction，都無法確認。專案宣稱有 multi-pattern secret redaction，但 diff 沒有顯示該機制是否套用在這條路徑。「帶進報告與日誌」這個核心主張缺乏 diff 證據，因此不能判定為 SUPPORTED，也不能駁回。新增欄位本身未經限制是事實，low 的嚴重度在潛在風險下合理。"
-      },
-      {
-        "findingId": "finding-4",
-        "verdict": "SUPPORTED",
-        "classification": "SUPPORTED",
-        "locatorAccurate": true,
-        "typeAccurate": true,
-        "severityAccurate": true,
-        "reasoning": "新增提示的 medium 列寫「Moderate denial-of-service without exponential blowup」，MANDATORY 條款卻寫任何已驗證且「permits ... denial of service」的安全缺陷 MUST 為 high 或 critical，兩者對 DoS 的分級互相矛盾。MANDATORY 條款限定於「matching the assigned checklists」，稍微縮小了衝突範圍，但沒有消除。harness.mjs 的變更確認 Tier 1 現在會對任何 finding 直接 block，所以嚴重度膨脹的影響是真實的。行號 270-276 對應新增的校準區塊，準確。low 的嚴重度合理，屬於提示品質問題。",
-        "dissent": null
-      }
-    ],
-    "verifierOmissions": [
-      {
-        "title": "Markdown fence 的非貪婪 regex 遇到 JSON 字串值內含 ``` 會截斷候選內容",
-        "severity": "low",
-        "file": "src/adapters/provider-contract.mjs",
-        "line_start": 353,
-        "line_end": 355,
-        "cwe": "CWE-20",
-        "type": "fail-open-parsing",
-        "recommendation": "fenceRegex /```(?:json)?\\s*([\\s\\S]*?)\\s*```/ 遇到 evidenceSnippet 等字串值內含 ``` 時，會在字串中間結束候選。這會讓 fence 內的整段 JSON parse 失敗，流程退到步驟 3，並連帶放大 finding-1 的錯誤根物件選擇風險。建議在 fence 內改以 findMatchingBrace 從第一個 '{' 起掃描，或讓 fence 掃描器感知字串。",
-        "id": "omission-1",
-        "classification": "MISSED_BY_PRODUCER"
-      }
-    ],
-    "disagreementLedger": [
-      {
-        "findingId": "finding-3",
-        "producerFinding": {
-          "title": "失敗結果新增未經長度限制、未經遮蔽的 rawOutput，可能把機密帶進報告與日誌",
-          "severity": "low",
-          "file": "src/adapters/provider-contract.mjs",
-          "line_start": 121,
-          "line_end": 134,
-          "ruleId": "RAW-OUTPUT-UNREDACTED",
-          "cwe": "CWE-532",
-          "type": "information-disclosure",
-          "recommendation": "在 rawOutput 進入結果物件前，先套用專案既有的多模式機密遮蔽，並截斷到固定上限（例如 4 KB）。確認 SARIF 與報告產生器不會原樣輸出這個欄位，並補上相應測試。",
-          "sources": [
-            "claude"
-          ],
-          "corroborations": 1
-        },
-        "verdict": "INSUFFICIENT_EVIDENCE",
-        "classification": "UNVERIFIABLE",
-        "locatorAccurate": true,
-        "typeAccurate": true,
-        "severityAccurate": true,
-        "reasoning": "diff 確實在兩個失敗回傳路徑（約第 121 行與第 134 行）新增 rawOutput 欄位，沒有長度上限，也沒有遮蔽，行號正確。但 diff 看不出這個欄位下游如何被使用：SARIF、報告產生器與日誌是否會原樣輸出，或其上游是否已做 redaction，都無法確認。專案宣稱有 multi-pattern secret redaction，但 diff 沒有顯示該機制是否套用在這條路徑。「帶進報告與日誌」這個核心主張缺乏 diff 證據，因此不能判定為 SUPPORTED，也不能駁回。新增欄位本身未經限制是事實，low 的嚴重度在潛在風險下合理。",
-        "dissent": "diff 確實在兩個失敗回傳路徑（約第 121 行與第 134 行）新增 rawOutput 欄位，沒有長度上限，也沒有遮蔽，行號正確。但 diff 看不出這個欄位下游如何被使用：SARIF、報告產生器與日誌是否會原樣輸出，或其上游是否已做 redaction，都無法確認。專案宣稱有 multi-pattern secret redaction，但 diff 沒有顯示該機制是否套用在這條路徑。「帶進報告與日誌」這個核心主張缺乏 diff 證據，因此不能判定為 SUPPORTED，也不能駁回。新增欄位本身未經限制是事實，low 的嚴重度在潛在風險下合理。"
-      }
-    ],
+    "evaluations": [],
+    "verifierOmissions": [],
+    "disagreementLedger": [],
     "summary": {
-      "totalEvaluated": 4,
-      "supportedCount": 3,
+      "totalEvaluated": 0,
+      "supportedCount": 0,
       "partiallySupportedCount": 0,
       "contestedCount": 0,
-      "insufficientEvidenceCount": 1,
-      "omissionsCount": 1
+      "insufficientEvidenceCount": 0,
+      "omissionsCount": 0
     },
     "ok": true
   }

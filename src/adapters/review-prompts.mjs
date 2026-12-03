@@ -5,7 +5,16 @@
  * XML-delimited context sections, and Default-Deny sentry contracts.
  */
 
-import { DEFAULT_LIMITS, COVERAGE_OMISSION_CODES } from "./provider-contract.mjs";
+import { DEFAULT_LIMITS } from "./provider-contract.mjs";
+
+export const COVERAGE_OMISSION_CODES = Object.freeze({
+  UNMODIFIED: "OMIT_UNMODIFIED",
+  SIZE_LIMIT: "OMIT_SIZE_LIMIT",
+  BINARY: "OMIT_BINARY",
+  GENERATED: "OMIT_GENERATED",
+  OUT_OF_SCOPE: "OMIT_OUT_OF_SCOPE",
+  TIMEOUT: "OMIT_TIMEOUT"
+});
 
 const ALLOWED_OMISSION_CODES_LIST = Object.values(COVERAGE_OMISSION_CODES);
 
@@ -151,6 +160,35 @@ export function selectChecklists(changeSet, options = {}) {
 }
 
 /**
+ * Safely escapes characters for XML attribute values.
+ * @param {any} value
+ * @returns {string}
+ */
+export function escapeXmlAttribute(value) {
+  if (value === null || value === undefined) return "";
+  return String(value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
+/**
+ * Safely escapes characters for XML element text content.
+ * Prevents markup injection or breakout from XML-like structures.
+ * @param {any} value
+ * @returns {string}
+ */
+export function escapeXmlText(value) {
+  if (value === null || value === undefined) return "";
+  return String(value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+/**
  * Formats taxonomy checklists into an XML-delimited prompt block.
  * @param {Array<object>} checklists
  * @returns {string}
@@ -159,7 +197,7 @@ export function formatChecklistsXml(checklists) {
   if (!checklists || checklists.length === 0) return "";
   const lines = ["<security_checklists>"];
   for (const list of checklists) {
-    lines.push(`  <checklist id="${list.id}" title="${list.title}">`);
+    lines.push(`  <checklist id="${escapeXmlAttribute(list.id)}" title="${escapeXmlAttribute(list.title)}">`);
     for (const rule of list.rules) {
       lines.push(`    - ${rule}`);
     }
@@ -179,9 +217,14 @@ export function formatContextPackageXml(contextPackage) {
   const lines = [];
 
   const { layer1AstEnclosure, layer2ModuleScope, layer3CallGraph } = contextPackage.layers;
+  const targetFileAttr = escapeXmlAttribute(contextPackage.targetFile || "unknown");
 
-  if (layer1AstEnclosure && (layer1AstEnclosure.enclosingFunctions?.length > 0 || layer1AstEnclosure.enclosingClasses?.length > 0)) {
-    lines.push(`<enclosing_context targetFile="${contextPackage.targetFile || "unknown"}">`);
+  if (layer1AstEnclosure && (
+    layer1AstEnclosure.enclosingFunctions?.length > 0 ||
+    layer1AstEnclosure.enclosingClasses?.length > 0 ||
+    layer1AstEnclosure.callees?.length > 0
+  )) {
+    lines.push(`<enclosing_context targetFile="${targetFileAttr}">`);
     if (layer1AstEnclosure.enclosingClasses?.length > 0) {
       lines.push("  <enclosing_classes>");
       for (const cls of layer1AstEnclosure.enclosingClasses) {
@@ -199,11 +242,40 @@ export function formatContextPackageXml(contextPackage) {
       }
       lines.push("  </enclosing_functions>");
     }
+    if (layer1AstEnclosure.callees?.length > 0) {
+      for (const c of layer1AstEnclosure.callees) {
+        if (!c || typeof c !== "object" || (c.definition !== undefined && typeof c.definition !== "string")) {
+          return `<context_package targetFile="${targetFileAttr}" status="untrusted" error="INVALID_CALLEE_DEFINITION">\n  <extraction_failure reason="Callee definition must be a string, received ${typeof c?.definition}"/>\n</context_package>`;
+        }
+      }
+
+      lines.push("  <callee_definitions>");
+      lines.push(`    <local_callees targetFile="${targetFileAttr}">`);
+      for (const c of layer1AstEnclosure.callees) {
+        const lineAttr = c.startLine && c.endLine
+          ? ` startLine="${escapeXmlAttribute(c.startLine)}" endLine="${escapeXmlAttribute(c.endLine)}" lines="${escapeXmlAttribute(c.lines)}"`
+          : ` lines="${escapeXmlAttribute(c.lines)}"`;
+        const symAttr = escapeXmlAttribute(c.symbol);
+        const bytesAttr = escapeXmlAttribute(c.bytes);
+        const fileVal = targetFileAttr === "multi-file"
+          ? (c.file && c.file !== "multi-file" ? c.file : (c.path || c.sourceFile || ""))
+          : (c.file && c.file !== "multi-file" && c.file !== targetFileAttr ? c.file : "");
+        const fileAttr = fileVal ? ` file="${escapeXmlAttribute(fileVal)}"` : "";
+        lines.push(`      <callee symbol="${symAttr}"${fileAttr}${lineAttr} bytes="${bytesAttr}">`);
+        if (typeof c.definition === "string") {
+          const escapedDef = escapeXmlText(c.definition.trim()).replace(/\n/g, "\n        ");
+          lines.push(`        ${escapedDef}`);
+        }
+        lines.push("      </callee>");
+      }
+      lines.push("    </local_callees>");
+      lines.push("  </callee_definitions>");
+    }
     lines.push("</enclosing_context>");
   }
 
   if (layer2ModuleScope && (layer2ModuleScope.imports?.length > 0 || layer2ModuleScope.exports?.length > 0)) {
-    lines.push(`<module_scope targetFile="${contextPackage.targetFile || "unknown"}">`);
+    lines.push(`<module_scope targetFile="${targetFileAttr}">`);
     if (layer2ModuleScope.imports?.length > 0) {
       lines.push(`  <imports>\n${layer2ModuleScope.imports.map(i => `    ${i}`).join("\n")}\n  </imports>`);
     }
@@ -214,7 +286,7 @@ export function formatContextPackageXml(contextPackage) {
   }
 
   if (layer3CallGraph && (layer3CallGraph.callers?.length > 0 || layer3CallGraph.callees?.length > 0)) {
-    lines.push(`<call_graph targetFile="${contextPackage.targetFile || "unknown"}">`);
+    lines.push(`<call_graph targetFile="${targetFileAttr}">`);
     if (layer3CallGraph.callers?.length > 0) {
       lines.push(`  <callers>\n${layer3CallGraph.callers.map(c => `    - ${c.callerName} at ${c.file}:${c.line}`).join("\n")}\n  </callers>`);
     }
@@ -228,7 +300,77 @@ export function formatContextPackageXml(contextPackage) {
 }
 
 /**
+ * Formats unresolved code context gaps into a structured prompt block.
+ * @param {Array<object>} contextGaps
+ * @returns {string}
+ */
+export function formatContextGaps(contextGaps) {
+  if (!Array.isArray(contextGaps) || contextGaps.length === 0) return "";
+  const lines = [
+    `The following referenced callee definitions on sensitive execution paths could not be deterministically extracted from the target commit:`,
+    ...contextGaps.map(gap => {
+      const sym = gap.symbol || gap.code || "unknown";
+      const loc = gap.line ? `${gap.file}:${gap.line}` : (gap.file || (Array.isArray(gap.targetFiles) ? gap.targetFiles.join(", ") : "unknown"));
+      const cat = gap.category ? ` [Category: ${gap.category}]` : (gap.code ? ` [Code: ${gap.code}]` : "");
+      return `  - Symbol: '${sym}' (Reason: ${gap.reason || "UNRESOLVED_SYMBOL"})${cat} at ${loc}`;
+    }),
+    ``,
+    `MANDATORY UNCERTAINTY INSTRUCTION:`,
+    `Callee definitions on sensitive execution paths could not be resolved.`,
+    `Under Default-Deny, when an unresolved code context gap affects execution reachability, input validation, default-value handling, or security invariants, you MUST NOT certify clean.`,
+    `You MUST explicitly report overallStatus: "UNCERTAIN" or mark affected assessments as evidenceSupport: "UNCERTAIN".`
+  ];
+  return lines.join("\n");
+}
+
+/**
+ * Truncates an input string or buffer to at most maxBytes while respecting
+ * multi-byte UTF-8 sequences (avoiding replacement character \uFFFD).
+ *
+ * @param {Buffer|string} input
+ * @param {number} maxBytes
+ * @returns {string} UTF-8 decoded string guaranteed to end on a complete code point
+ */
+export function truncateUtf8Safe(input, maxBytes) {
+  const buf = Buffer.isBuffer(input) ? input : Buffer.from(String(input || ""), "utf8");
+  if (maxBytes <= 0) return "";
+  if (buf.length <= maxBytes) return buf.toString("utf8");
+
+  let end = maxBytes;
+  let i = end - 1;
+  let continuationCount = 0;
+  while (i >= 0 && (buf[i] & 0xC0) === 0x80 && continuationCount < 3) {
+    continuationCount++;
+    i--;
+  }
+
+  if (i < 0) {
+    end = 0;
+  } else {
+    const lead = buf[i];
+    let expectedLength = 1;
+    if ((lead & 0x80) === 0) {
+      expectedLength = 1;
+    } else if ((lead & 0xE0) === 0xC0) {
+      expectedLength = 2;
+    } else if ((lead & 0xF0) === 0xE0) {
+      expectedLength = 3;
+    } else if ((lead & 0xF8) === 0xF0) {
+      expectedLength = 4;
+    }
+
+    if (i + expectedLength > end) {
+      end = i;
+    }
+  }
+
+  return buf.subarray(0, end).toString("utf8");
+}
+
+/**
  * Builds the canonical structured evidence-oriented review prompt (RFC-027-01).
+ * Enforces total prompt byte ceiling budgeting across diff and context (G5-P2-06 / sMI66).
+ *
  * @param {object} changeSet
  * @param {string} [role="macro"]
  * @param {object} [limits=DEFAULT_LIMITS]
@@ -238,13 +380,9 @@ export function formatContextPackageXml(contextPackage) {
  */
 export function buildEvidenceReviewPrompt(changeSet, role = "macro", limits = DEFAULT_LIMITS, contextPackage = null, options = {}) {
   const maxBytes = limits?.maxInputBytes || DEFAULT_LIMITS.maxInputBytes;
-  let hunks = changeSet?.diffHunks || "";
-  let truncatedNotice = "";
-
-  if (Buffer.byteLength(hunks, "utf8") > maxBytes) {
-    hunks = hunks.slice(0, maxBytes);
-    truncatedNotice = `\n[NOTE: Diff truncated at ${maxBytes} bytes limit]\n`;
-  }
+  const hunkBuf = Buffer.isBuffer(changeSet?.diffHunks)
+    ? changeSet.diffHunks
+    : Buffer.from(String(changeSet?.diffHunks || ""), "utf8");
 
   const files = changeSet?.files || [];
   const fileList = files.map(f => {
@@ -254,9 +392,13 @@ export function buildEvidenceReviewPrompt(changeSet, role = "macro", limits = DE
 
   const checklists = selectChecklists(changeSet, options);
   const checklistsBlock = formatChecklistsXml(checklists);
-  const contextBlock = formatContextPackageXml(contextPackage);
+  let contextBlock = formatContextPackageXml(contextPackage);
 
-  const sections = [
+  const contextGaps = (Array.isArray(options?.contextGaps) && Array.isArray(contextPackage?.contextGaps))
+    ? [...contextPackage.contextGaps, ...options.contextGaps]
+    : (contextPackage?.contextGaps ? [...contextPackage.contextGaps] : (Array.isArray(options?.contextGaps) ? [...options.contextGaps] : []));
+
+  const baseSectionsBefore = [
     `[SYSTEM IDENTITY & ROLE CONTRACT]`,
     `You are a strict read-only code review sentry (${role} role).`,
     `Review the following code changes for security vulnerabilities, bugs, and defects.`,
@@ -267,16 +409,11 @@ export function buildEvidenceReviewPrompt(changeSet, role = "macro", limits = DE
     `Scope: ${changeSet?.scopeMode || "working-tree"}`,
     `Content Digest: ${changeSet?.contentDigest || "none"}`,
     `Files Changed:`,
-    fileList,
-    truncatedNotice
+    fileList
   ];
 
   if (checklistsBlock) {
-    sections.push(``, `[MANDATORY SECURITY REVIEW CHECKLISTS]`, checklistsBlock);
-  }
-
-  if (contextBlock) {
-    sections.push(``, `[CODE CONTEXT & AST ENCLOSURES]`, contextBlock);
+    baseSectionsBefore.push(``, `[MANDATORY SECURITY REVIEW CHECKLISTS]`, checklistsBlock);
   }
 
   const objectiveContract = options?.objectiveContract || changeSet?.objectiveContract || null;
@@ -289,12 +426,13 @@ export function buildEvidenceReviewPrompt(changeSet, role = "macro", limits = DE
     ? objectiveContract.exclusions
     : (Array.isArray(options?.patchExclusions) ? options.patchExclusions : []);
 
+  const baseSectionsAfter = [];
   if (patchObjective) {
     const exclusionsBlock = exclusions.length > 0
       ? exclusions.map(ex => `  - ${ex}`).join("\n")
       : "  (None. Candidate patch must fulfill the stated objective in all cases without exclusions)";
 
-    sections.push(
+    baseSectionsAfter.push(
       ``,
       `[DECLARED OBJECTIVE & EXCEPTIONAL BEHAVIOR CROSS-EXAMINATION]`,
       `Declared Patch Objective:`,
@@ -324,7 +462,7 @@ export function buildEvidenceReviewPrompt(changeSet, role = "macro", limits = DE
     );
   }
 
-  sections.push(
+  baseSectionsAfter.push(
     ``,
     `[STATE MUTATION & INVARIANT PRESERVATION RUBRIC]`,
     `Core Analytical Principle:`,
@@ -364,8 +502,10 @@ export function buildEvidenceReviewPrompt(changeSet, role = "macro", limits = DE
     ``,
     `[UNTRUSTED CODE MODIFICATIONS (DIFF)]`,
     `Diff:`,
-    `\`\`\``,
-    hunks,
+    `\`\`\``
+  );
+
+  const baseSectionsFormat = [
     `\`\`\``,
     ``,
     `[RESPONSE FORMAT SPECIFICATION]`,
@@ -409,9 +549,101 @@ export function buildEvidenceReviewPrompt(changeSet, role = "macro", limits = DE
     `- 'code' MUST strictly be an authorized omission code: ${ALLOWED_OMISSION_CODES_LIST.join(", ")}. Any other code will be rejected as malformed output.`,
     `- 'reason' MUST be a non-empty human-readable explanation.`,
     `- Critical Tier 1 security files can never be omitted under any code.`
+  ];
+
+  const fixedOverheadBytes = Buffer.byteLength(
+    baseSectionsBefore.concat(baseSectionsAfter, baseSectionsFormat).join("\n"),
+    "utf8"
+  );
+  const availableForPayload = Math.max(0, maxBytes - fixedOverheadBytes);
+
+  let hunks = "";
+  let truncatedNotice = "";
+
+  if (maxBytes < 1000 && !contextPackage) {
+    if (hunkBuf.length > maxBytes) {
+      hunks = truncateUtf8Safe(hunkBuf, maxBytes);
+      truncatedNotice = `\n[NOTE: Diff truncated at ${maxBytes} bytes limit]\n`;
+    } else {
+      hunks = hunkBuf.toString("utf8");
+    }
+  } else {
+    if (hunkBuf.length <= availableForPayload) {
+      hunks = hunkBuf.toString("utf8");
+      const remainingForContext = availableForPayload - hunkBuf.length;
+      if (contextBlock && Buffer.byteLength(contextBlock, "utf8") > remainingForContext) {
+        const budgetGap = {
+          symbol: "(all_context)",
+          reason: "PROMPT_BUDGET_CONTEXT_TRUNCATED",
+          category: "context_budget",
+          file: (files[0]?.path || files[0] || "prompt"),
+          line: 1,
+          impact: "Code context and AST enclosures were truncated or omitted to satisfy total prompt budget ceiling"
+        };
+        contextGaps.push(budgetGap);
+        if (Array.isArray(options?.contextGaps) && !options.contextGaps.some(g => g.reason === "PROMPT_BUDGET_CONTEXT_TRUNCATED")) {
+          options.contextGaps.push(budgetGap);
+        }
+        const gapsBlock = formatContextGaps(contextGaps);
+        const gapsBytes = Buffer.byteLength(gapsBlock || "", "utf8");
+        const maxContextAllowed = Math.max(0, remainingForContext - gapsBytes - 50);
+        if (maxContextAllowed > 300) {
+          contextBlock = truncateUtf8Safe(contextBlock, maxContextAllowed - 50) + "\n<!-- [CONTEXT TRUNCATED DUE TO PROMPT BUDGET] -->";
+        } else {
+          contextBlock = "";
+        }
+      }
+    } else {
+      if (contextBlock) {
+        const budgetGap = {
+          symbol: "(all_context)",
+          reason: "PROMPT_BUDGET_CONTEXT_TRUNCATED",
+          category: "context_budget",
+          file: (files[0]?.path || files[0] || "prompt"),
+          line: 1,
+          impact: "Code context and AST enclosures were omitted to satisfy total prompt budget ceiling"
+        };
+        contextGaps.push(budgetGap);
+        if (Array.isArray(options?.contextGaps) && !options.contextGaps.some(g => g.reason === "PROMPT_BUDGET_CONTEXT_TRUNCATED")) {
+          options.contextGaps.push(budgetGap);
+        }
+        contextBlock = "";
+      }
+      const gapsBlock = formatContextGaps(contextGaps);
+      const gapsBytes = Buffer.byteLength(gapsBlock || "", "utf8");
+      const allowedDiffBytes = Math.max(0, availableForPayload - gapsBytes - 100);
+      hunks = allowedDiffBytes > 0 ? truncateUtf8Safe(hunkBuf, allowedDiffBytes) : "";
+      truncatedNotice = `\n[NOTE: Diff truncated at ${allowedDiffBytes} bytes limit]\n`;
+    }
+  }
+
+  const sections = [
+    ...baseSectionsBefore,
+    truncatedNotice
+  ];
+
+  if (contextBlock) {
+    sections.push(``, `[CODE CONTEXT & AST ENCLOSURES]`, contextBlock);
+  }
+
+  const contextGapsBlock = formatContextGaps(contextGaps);
+  if (contextGapsBlock) {
+    sections.push(``, `[UNRESOLVED CODE CONTEXT GAPS]`, contextGapsBlock);
+  }
+
+  sections.push(
+    ...baseSectionsAfter,
+    hunks,
+    ...baseSectionsFormat
   );
 
-  return sections.filter(s => s !== "").join("\n");
+  let renderedPrompt = sections.filter(s => s !== "").join("\n");
+  const totalPromptBytes = Buffer.byteLength(renderedPrompt, "utf8");
+  if (maxBytes >= 1000 && totalPromptBytes > maxBytes) {
+    renderedPrompt = truncateUtf8Safe(renderedPrompt, maxBytes);
+  }
+
+  return renderedPrompt;
 }
 
 /**
@@ -419,5 +651,6 @@ export function buildEvidenceReviewPrompt(changeSet, role = "macro", limits = DE
  * Retains exact compatibility with legacy expectations while supporting enhanced structured outputs.
  */
 export function buildReviewPrompt(changeSet, role = "macro", limits = DEFAULT_LIMITS, options = {}) {
-  return buildEvidenceReviewPrompt(changeSet, role, limits, null, options);
+  const contextPackage = options?.contextPackage || changeSet?.contextPackage || null;
+  return buildEvidenceReviewPrompt(changeSet, role, limits, contextPackage, options);
 }

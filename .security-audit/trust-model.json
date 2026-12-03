@@ -1,0 +1,44 @@
+{
+  "components": [
+    {
+      "id": "CLI",
+      "name": "CLI",
+      "description": "Command-line interface, core verification engine, and governance scripts",
+      "criticality": "medium",
+      "evidence": [
+        "bin/triad-flow.mjs",
+        "src/cli.mjs",
+        "src/core/manifest-bundle.mjs",
+        "scripts/generate-working-tree-snapshot.mjs"
+      ],
+      "source": "USER_CONFIRMED",
+      "isAuthoritative": true
+    }
+  ],
+  "trustBoundaries": [
+    {
+      "boundary": "untrusted-ingress-to-controller",
+      "description": "External CLI parameters, git status filenames, and artifact manifests passing into internal verification logic",
+      "status": "FACT",
+      "from": "external-attacker",
+      "to": "CLI",
+      "evidence": {
+        "path": "bin/triad-flow.mjs",
+        "manifestOrigin": "entrypoint-boundary",
+        "confidence": "high"
+      }
+    },
+    {
+      "boundary": "application-to-environment",
+      "description": "Process environment, filesystem operations, and git subprocess executions",
+      "status": "FACT",
+      "from": "CLI",
+      "to": "host-os",
+      "evidence": {
+        "path": "src/core/manifest-bundle.mjs",
+        "manifestOrigin": "process-environment-boundary",
+        "confidence": "high"
+      }
+    }
+  ]
+}

@@ -24,7 +24,14 @@ import {
   getOssCaseById,
   listOssCases
 } from "../../tests/fixtures/real-oss-fixtures.mjs";
-import { orchestrateReview } from "../adapters/review-orchestrator.mjs";
+import {
+  TF_OSS_CORPUS_V2_CASES,
+  createOssV2CaseWorkspace,
+  createMockOssV2Adapters,
+  getOssV2CaseById,
+  listOssV2Cases
+} from "../../tests/fixtures/real-oss-v2-fixtures.mjs";
+import { orchestrateBenchmarkEvaluation } from "../adapters/review-orchestrator.mjs";
 import { verifyHeldOutBaseline } from "./scoring.mjs";
 import { deduplicateBenchmarkFindings } from "./benchmark-pilot.mjs";
 import { evaluateDiffScale } from "./graph-router.mjs";
@@ -32,12 +39,30 @@ import { buildAuditReceipt, normalizeActualModel } from "./audit-receipt.mjs";
 import { createCorpusIdentity } from "./canonical-digest.mjs";
 import { TOOL_VERSION } from "./review-run-report.mjs";
 
+var _mintBenchmarkRunnerCapability = _mintBenchmarkRunnerCapability || null;
+
+/**
+ * Capability binder for genuine internal benchmark runner execution.
+ * Write-once capability binding from review-orchestrator.mjs (Thread tfxJh).
+ *
+ * @param {Function} minter
+ */
+export function __bindBenchmarkRunnerCapability(minter) {
+  if (typeof minter === "function" && !_mintBenchmarkRunnerCapability) {
+    _mintBenchmarkRunnerCapability = minter;
+  }
+}
+
 export const BENCHMARK_FRAMEWORK_NAME = "Triad-Flow Real Benchmark Corpus v0 (TF-RBC-v0)";
 export const OSS_BENCHMARK_FRAMEWORK_NAME = "Triad-Flow Real-World OSS Corpus v1 (TF-OSS-v1)";
+export const OSS_V2_BENCHMARK_FRAMEWORK_NAME = "Triad-Flow Real-World Multi-Language OSS Corpus v2 (TF-OSS-v2)";
 
 export const CORPUS_NAMES = Object.freeze({
   V0: "v0",
-  OSS: "oss"
+  OSS: "oss",
+  OSS_V1: "oss-v1",
+  OSS_V2: "oss-v2",
+  V2: "v2"
 });
 
 /**
@@ -61,9 +86,11 @@ export async function evaluateCorpusCase(caseDef, adapters = {}, options = {}) {
   const timeoutMs = options.timeoutMs || 30000;
 
   // 1. Create isolated disposable workspace (or zero-spawn virtual workspace)
-  const workspace = caseDef.id?.startsWith("TF-OSS")
-    ? createOssCaseWorkspace(caseDef, { virtual: Boolean(options.virtual) })
-    : createCorpusCaseWorkspace(caseDef, { virtual: Boolean(options.virtual) });
+  const workspace = caseDef.id?.startsWith("TF-OSS-2")
+    ? createOssV2CaseWorkspace(caseDef, { virtual: Boolean(options.virtual) })
+    : (caseDef.id?.startsWith("TF-OSS")
+      ? createOssCaseWorkspace(caseDef, { virtual: Boolean(options.virtual) })
+      : createCorpusCaseWorkspace(caseDef, { virtual: Boolean(options.virtual) }));
   try {
     // 2. Pre-execution immutability check
     workspace.assertImmutability();
@@ -85,11 +112,17 @@ export async function evaluateCorpusCase(caseDef, adapters = {}, options = {}) {
     }
 
     // 4. Time the execution
+    const benchmarkCapability = typeof _mintBenchmarkRunnerCapability === "function"
+      ? _mintBenchmarkRunnerCapability()
+      : null;
+
     const startTime = Date.now();
-    const orchResult = await orchestrateReview(workspace.changeSet, adapters, {
+    const orchResult = await orchestrateBenchmarkEvaluation(workspace.changeSet, adapters, {
       plan,
       strict,
-      timeoutMs
+      timeoutMs,
+      preliminary: true,
+      __internalBenchmarkCapability: benchmarkCapability
     });
     const latencyMs = Date.now() - startTime;
 
@@ -159,16 +192,21 @@ export async function evaluateCorpusCase(caseDef, adapters = {}, options = {}) {
     const goldenFindings = caseDef.goldenFindings || [];
     const evalResult = verifyHeldOutBaseline(actualFindings, goldenFindings, workspace.dir);
 
-    // 9. 3-Point Passed Check & Negative Controls
+    // 9. 3-Point Passed Check & Governance Segregation (Thread 43)
     // Point 1 (detectionPass): Golden CWEs caught (or Clean case has no blocking findings)
     const isClean = caseDef.category === "clean";
     const detectionPass = isClean
       ? !actualFindings.some(f => /critical|high/i.test(f.severity || ""))
       : (goldenFindings.length > 0 && evalResult.caughtGoldens === goldenFindings.length);
 
-    // Point 2 (gatePolicyPass): Actual gate decision strictly matches expected gate decision
-    const actualGateDecision = orchResult.gate?.decision || "block";
-    const gatePolicyPass = actualGateDecision === caseDef.expectedGateDecision;
+    // Preliminary Gate Assessment:
+    // In preliminary evaluation, orchestrateReview executes with preliminary: true.
+    // The gate decision returned is a preliminary decision (orchResult.gate.preliminary === true).
+    const isPreliminary = Boolean(orchResult.gate?.preliminary ?? true);
+    const preliminaryGateDecision = orchResult.gate?.decision || "block";
+    const preliminaryGatePolicyPass = preliminaryGateDecision === caseDef.expectedGateDecision;
+    const actualGateDecision = preliminaryGateDecision;
+    const gatePolicyPass = preliminaryGatePolicyPass;
 
     // Point 3 (executionComplete): Reviewer completed execution without incomplete coverage or runtime error
     const executionComplete = orchResult.status !== "incomplete" && orchResult.status !== "error";
@@ -176,8 +214,32 @@ export async function evaluateCorpusCase(caseDef, adapters = {}, options = {}) {
     const isFalseBlock = isClean && actualGateDecision === "block";
     const isRecallCaught = !isClean && evalResult.caughtGoldens === goldenFindings.length;
 
-    // Passed requires all 3 points to hold simultaneously
-    const passed = Boolean(detectionPass && gatePolicyPass && executionComplete);
+    // Preliminary Passed reflects 3-point check under preliminary review conditions
+    const preliminaryPassed = Boolean(detectionPass && preliminaryGatePolicyPass && executionComplete);
+
+    // Final Gate Assessment (Threads ra7k3, rtv6N, slqmG):
+    // At the final governance gate, any run without independent verification (Clean Challenge)
+    // fails closed to BLOCK (whether zero-finding consensus or caught blocking findings).
+    // Therefore, derive final gate decision based on observed findings and verification state,
+    // never on ground-truth category (Thread rtv6N).
+    // In preliminary mode without independent verification, no case can pass final gate policy
+    // or be scored as finalGatePassed: true (Thread slqmG).
+    const finalGateDecision = isPreliminary ? "block" : actualGateDecision;
+    const finalGatePolicyPass = isPreliminary
+      ? false
+      : (finalGateDecision === caseDef.expectedGateDecision);
+    const finalGatePassed = isPreliminary
+      ? false
+      : Boolean(detectionPass && finalGatePolicyPass && executionComplete);
+
+    // Promotion Eligibility:
+    // In accordance with governance invariant (Thread 43), preliminary benchmark passes are strictly decoupled
+    // from final gate passes and MUST NOT be counted into final gate pass or promotion eligibility metrics.
+    const promotionEligible = false;
+    const promotionIneligibilityReason = "Preliminary benchmark run lacks independent clean-challenge verification; preliminary passes cannot be counted toward promotion eligibility.";
+
+    // For backward compatibility with existing tests checking .passed, passed reflects preliminaryPassed
+    const passed = preliminaryPassed;
 
     return {
       caseId: caseDef.id,
@@ -200,6 +262,15 @@ export async function evaluateCorpusCase(caseDef, adapters = {}, options = {}) {
       detectionPass,
       gatePolicyPass,
       executionComplete,
+      isPreliminary,
+      preliminaryGateDecision,
+      preliminaryGatePolicyPass,
+      preliminaryPassed,
+      finalGateDecision,
+      finalGatePolicyPass,
+      finalGatePassed,
+      promotionEligible,
+      promotionIneligibilityReason,
       passed
     };
   } finally {
@@ -222,30 +293,37 @@ export async function evaluateCorpusCase(caseDef, adapters = {}, options = {}) {
  */
 export async function evaluateCorpusSuite(corpus = null, adapters = null, options = {}) {
   const mode = options.mode || "single";
-  const isOss = options.corpus === "oss" || corpus === TF_OSS_CORPUS_V1_CASES || (Array.isArray(corpus) && corpus[0]?.id?.startsWith("TF-OSS"));
-  const defaultCorpus = isOss ? TF_OSS_CORPUS_V1_CASES : TF_RBC_V0_CASES;
+  const isV2 = options.corpus === "v2" || options.corpus === "oss-v2" || corpus === TF_OSS_CORPUS_V2_CASES || (Array.isArray(corpus) && corpus[0]?.id?.startsWith("TF-OSS-2"));
+  const isOss = !isV2 && (options.corpus === "oss" || options.corpus === "oss-v1" || options.corpus === "real-oss" || corpus === TF_OSS_CORPUS_V1_CASES || (Array.isArray(corpus) && corpus[0]?.id?.startsWith("TF-OSS")));
+  const defaultCorpus = isV2 ? TF_OSS_CORPUS_V2_CASES : (isOss ? TF_OSS_CORPUS_V1_CASES : TF_RBC_V0_CASES);
   const activeCorpus = corpus || defaultCorpus;
 
   // Delegate 3-way comparison if mode is "all"
   if (mode === "all") {
-    return runThreeWayRealComparison(activeCorpus, adapters, { ...options, corpus: isOss ? "oss" : "v0" });
+    return runThreeWayRealComparison(activeCorpus, adapters, { ...options, corpus: isV2 ? "v2" : (isOss ? "oss" : "v0") });
   }
 
   // Use high-fidelity mock adapters if adapters are not explicitly provided and not in live mode
-  const activeAdapters = adapters || (isOss
-    ? createMockOssAdapters(options.mockOptions || {})
-    : createMockCorpusAdapters(options.mockOptions || {}));
+  const activeAdapters = adapters || (isV2
+    ? createMockOssV2Adapters(options.mockOptions || {})
+    : (isOss
+      ? createMockOssAdapters(options.mockOptions || {})
+      : createMockCorpusAdapters(options.mockOptions || {})));
 
   // Case filtering
   let cases = Array.isArray(activeCorpus) ? [...activeCorpus] : [...defaultCorpus];
   if (options.case) {
-    const single = isOss ? getOssCaseById(options.case) : getCorpusCaseById(options.case);
+    const single = isV2
+      ? getOssV2CaseById(options.case)
+      : (isOss ? getOssCaseById(options.case) : getCorpusCaseById(options.case));
     if (!single) {
       throw new Error(`Corpus case '${options.case}' not found.`);
     }
     cases = [single];
   } else if (options.filter) {
-    cases = isOss ? listOssCases(options.filter) : listCorpusCases(options.filter);
+    cases = isV2
+      ? listOssV2Cases(options.filter)
+      : (isOss ? listOssCases(options.filter) : listCorpusCases(options.filter));
   }
 
   if (options.limit && Number.isFinite(options.limit) && options.limit > 0) {
@@ -338,7 +416,7 @@ export async function evaluateCorpusSuite(corpus = null, adapters = null, option
   const workspaceMode = Boolean(options.virtual) ? "virtual" : "physical";
 
   const identity = createCorpusIdentity(activeCorpus, {
-    corpusVersion: isOss ? "TF-OSS-v1" : (options.corpusVersion || undefined)
+    corpusVersion: isV2 ? "TF-OSS-v2" : (isOss ? "TF-OSS-v1" : (options.corpusVersion || undefined))
   });
 
   let commitSha = "unknown";
@@ -441,9 +519,12 @@ export async function evaluateCorpusSuite(corpus = null, adapters = null, option
     systemProvenance
   });
 
+  const preliminaryPassedCount = caseResults.filter(r => r.preliminaryPassed ?? r.passed).length;
+  const finalGatePassedCount = caseResults.filter(r => r.finalGatePassed === true).length;
+
   return {
-    framework: isOss ? OSS_BENCHMARK_FRAMEWORK_NAME : BENCHMARK_FRAMEWORK_NAME,
-    corpus: isOss ? "oss" : "v0",
+    framework: isV2 ? OSS_V2_BENCHMARK_FRAMEWORK_NAME : (isOss ? OSS_BENCHMARK_FRAMEWORK_NAME : BENCHMARK_FRAMEWORK_NAME),
+    corpus: isV2 ? "v2" : (isOss ? "oss" : "v0"),
     mode,
     executionMode,
     workspaceMode,
@@ -463,6 +544,23 @@ export async function evaluateCorpusSuite(corpus = null, adapters = null, option
       recall,
       precision,
       falseBlockRate,
+      preliminaryScores: {
+        passedCasesCount: preliminaryPassedCount,
+        passRate: cases.length > 0 ? parseFloat((preliminaryPassedCount / cases.length).toFixed(3)) : 0.0,
+        isPreliminary: true
+      },
+      finalGateScores: {
+        passedCasesCount: finalGatePassedCount,
+        passRate: cases.length > 0 ? parseFloat((finalGatePassedCount / cases.length).toFixed(3)) : 0.0,
+        promotionEligible: false,
+        disqualificationReason: "Preliminary benchmark execution without independent clean challenge verification cannot qualify for final gate promotion."
+      },
+      promotionEligibility: {
+        eligible: false,
+        preliminaryPassCount: preliminaryPassedCount,
+        finalGatePassCount: finalGatePassedCount,
+        reason: "Preliminary benchmark scores strictly decoupled from final gate scores. Preliminary passes cannot be counted toward promotion eligibility."
+      },
       latency: {
         p50Ms,
         p95Ms,
@@ -498,13 +596,15 @@ export async function evaluateCorpusSuite(corpus = null, adapters = null, option
  * @returns {Promise<object>}
  */
 export async function runThreeWayRealComparison(corpus = null, adapters = null, options = {}) {
-  const isOss = options.corpus === "oss" || corpus === TF_OSS_CORPUS_V1_CASES || (Array.isArray(corpus) && corpus[0]?.id?.startsWith("TF-OSS"));
-  const defaultCorpus = isOss ? TF_OSS_CORPUS_V1_CASES : TF_RBC_V0_CASES;
+  const isV2 = options.corpus === "v2" || options.corpus === "oss-v2" || corpus === TF_OSS_CORPUS_V2_CASES || (Array.isArray(corpus) && corpus[0]?.id?.startsWith("TF-OSS-2"));
+  const isOss = !isV2 && (options.corpus === "oss" || options.corpus === "oss-v1" || options.corpus === "real-oss" || corpus === TF_OSS_CORPUS_V1_CASES || (Array.isArray(corpus) && corpus[0]?.id?.startsWith("TF-OSS")));
+  const defaultCorpus = isV2 ? TF_OSS_CORPUS_V2_CASES : (isOss ? TF_OSS_CORPUS_V1_CASES : TF_RBC_V0_CASES);
   const activeCorpus = corpus || defaultCorpus;
 
-  const single = await evaluateCorpusSuite(activeCorpus, adapters, { ...options, mode: "single", corpus: isOss ? "oss" : "v0" });
-  const dual = await evaluateCorpusSuite(activeCorpus, adapters, { ...options, mode: "dual", corpus: isOss ? "oss" : "v0" });
-  const riskRouted = await evaluateCorpusSuite(activeCorpus, adapters, { ...options, mode: "risk-routed", corpus: isOss ? "oss" : "v0" });
+  const corpusParam = isV2 ? "v2" : (isOss ? "oss" : "v0");
+  const single = await evaluateCorpusSuite(activeCorpus, adapters, { ...options, mode: "single", corpus: corpusParam });
+  const dual = await evaluateCorpusSuite(activeCorpus, adapters, { ...options, mode: "dual", corpus: corpusParam });
+  const riskRouted = await evaluateCorpusSuite(activeCorpus, adapters, { ...options, mode: "risk-routed", corpus: corpusParam });
 
   const tokensAvailable = Boolean(
     single.metrics.tokens?.available &&
@@ -547,7 +647,7 @@ export async function runThreeWayRealComparison(corpus = null, adapters = null, 
   const workspaceMode = Boolean(options.virtual) ? "virtual" : "physical";
 
   const comparisonIdentity = createCorpusIdentity(activeCorpus, {
-    corpusVersion: isOss ? "TF-OSS-v1" : (options.corpusVersion || undefined)
+    corpusVersion: isV2 ? "TF-OSS-v2" : (isOss ? "TF-OSS-v1" : (options.corpusVersion || undefined))
   });
   const comparisonReceipt = buildAuditReceipt({
     identity: comparisonIdentity,
@@ -571,8 +671,8 @@ export async function runThreeWayRealComparison(corpus = null, adapters = null, 
   });
 
   return {
-    framework: isOss ? OSS_BENCHMARK_FRAMEWORK_NAME : BENCHMARK_FRAMEWORK_NAME,
-    corpus: isOss ? "oss" : "v0",
+    framework: isV2 ? OSS_V2_BENCHMARK_FRAMEWORK_NAME : (isOss ? OSS_BENCHMARK_FRAMEWORK_NAME : BENCHMARK_FRAMEWORK_NAME),
+    corpus: isV2 ? "v2" : (isOss ? "oss" : "v0"),
     mode: "all",
     executionMode,
     workspaceMode,
@@ -672,6 +772,9 @@ export function formatBenchmarkSummary(runResult) {
     ? `${metrics.tokens.totalTokens.toLocaleString()} tokens total (Avg: ${metrics.tokens.avgTokensPerCase} tokens/case)`
     : "unavailable (provider did not report usage metadata)";
   lines.push(`  • Token Expenditure:       ${tokenText}`);
+  const prelimPassCount = metrics.preliminaryScores?.passedCasesCount ?? 0;
+  lines.push(`  • Preliminary Pass Rate:   ${prelimPassCount}/${metrics.totalCases} (${metrics.totalCases > 0 ? ((prelimPassCount / metrics.totalCases) * 100).toFixed(1) : 0}%) [PROVISIONAL ONLY]`);
+  lines.push(`  • Promotion Eligibility:   DISQUALIFIED (Preliminary results strictly segregated; not eligible for promotion)`);
   lines.push("==================================================================================");
 
   return lines.join("\n");

@@ -45,6 +45,11 @@ import {
   SilentDowngradeProhibitedError,
   SANDBOX_DRIVERS
 } from "./sandbox-driver.mjs";
+import {
+  ActivePoCSynthesizer,
+  VERIFICATION_STATUS,
+  CWE_TAXONOMY
+} from "./poc-synthesizer.mjs";
 
 export {
   scanStructuralAntiEvasionViolations,
@@ -535,11 +540,14 @@ export function validateRemediationTransition(fromState, toState, context = {}) 
       );
     }
     const checks = context.deterministicChecks;
-    if (!checks || !checks.executed || checks.exitCode !== 0 || checks.regressionDetected) {
+    const expectedExitCode = typeof checks?.causalVerification?.expectedExitCode === "number"
+      ? checks.causalVerification.expectedExitCode
+      : 0;
+    if (!checks || !checks.executed || checks.exitCode !== expectedExitCode || checks.regressionDetected) {
       throw new RemediationTransitionError(
         fromState,
         toState,
-        "FIXED_PENDING_VERIFY requires affirmative execution of deterministic tests with exit code 0 and zero regressions."
+        `FIXED_PENDING_VERIFY requires affirmative execution of deterministic tests with exit code ${expectedExitCode} and zero regressions.`
       );
     }
   }
@@ -837,9 +845,9 @@ export function buildRemediationReceipt(params = {}) {
     driver: params.jail?.driver || "worktree",
     capabilities: params.jail?.capabilities || {
       driver: params.jail?.driver || "worktree",
-      filesystemIsolation: params.jail?.driver === "container" ? "container-unverified" : "git-worktree",
-      networkEgressDenial: "unavailable",
-      processIsolation: "none",
+      filesystemIsolation: params.jail?.driver === "container-pool" ? "container-hot-mount" : (params.jail?.driver === "container" ? "container-unverified" : "git-worktree"),
+      networkEgressDenial: params.jail?.driver === "container-pool" ? "verified" : "unavailable",
+      processIsolation: params.jail?.driver === "container-pool" ? "warm-daemon-exec" : "none",
       hostFilesystemWriteRestriction: "unenforced"
     },
     worktreeSha: params.jail?.worktreeSha || null,
@@ -855,9 +863,12 @@ export function buildRemediationReceipt(params = {}) {
     passedCount: typeof params.deterministicChecks?.passedCount === "number" ? params.deterministicChecks.passedCount : 0,
     failedCount: typeof params.deterministicChecks?.failedCount === "number" ? params.deterministicChecks.failedCount : 0,
     regressionDetected: Boolean(params.deterministicChecks?.regressionDetected),
+    timedOut: Boolean(params.deterministicChecks?.timedOut),
     postTestTreeDigest: params.deterministicChecks?.postTestTreeDigest || null,
     runner: params.deterministicChecks?.runner || "test-runner",
-    executionEnvironment: params.deterministicChecks?.executionEnvironment || (params.jail?.driver === "container" ? "container" : "host")
+    executionEnvironment: params.deterministicChecks?.executionEnvironment || (Boolean(params.jail?.driver === "container" || params.jail?.driver === "container-pool") ? "container" : "host"),
+    ...(params.deterministicChecks?.causalVerification ? { causalVerification: params.deterministicChecks.causalVerification } : {}),
+    ...(params.deterministicChecks?.pocVerification ? { pocVerification: params.deterministicChecks.pocVerification } : {})
   };
 
   const closureVerification = {
@@ -902,74 +913,25 @@ export function buildRemediationReceipt(params = {}) {
  * @throws {UnsupportedRemediationSchemaError|RemediationValidationError}
  */
 export function validateRemediationReceipt(receipt) {
-  if (!receipt || typeof receipt !== "object") {
-    throw new RemediationValidationError("Receipt must be a non-null object.");
-  }
-
+  if (!receipt || typeof receipt !== "object") throw new RemediationValidationError("Receipt must be a non-null object.");
   const major = parseSchemaMajorVersion(receipt.schemaVersion);
   if (major !== SUPPORTED_REMEDIATION_SCHEMA_MAJOR) {
-    throw new UnsupportedRemediationSchemaError(
-      receipt.schemaVersion,
-      `Unsupported remediation receipt schema version: "${receipt.schemaVersion}". Major must be ${SUPPORTED_REMEDIATION_SCHEMA_MAJOR}.`
-    );
+    throw new UnsupportedRemediationSchemaError(receipt.schemaVersion, `Unsupported remediation receipt schema version: "${receipt.schemaVersion}". Major must be ${SUPPORTED_REMEDIATION_SCHEMA_MAJOR}.`);
   }
-
-  if (typeof receipt.receiptId !== "string" || !receipt.receiptId.trim()) {
-    throw new RemediationValidationError("receiptId must be a non-empty string.");
-  }
-
-  if (typeof receipt.findingId !== "string" || !receipt.findingId.trim()) {
-    throw new RemediationValidationError("findingId must be a non-empty string.");
-  }
-
-  if (!VALID_REMEDIATION_STATES.has(receipt.status)) {
-    throw new RemediationValidationError(`status "${receipt.status}" is not a recognized remediation state.`);
-  }
-
-  if (!receipt.timestamps || !receipt.timestamps.startedAt || !receipt.timestamps.completedAt) {
-    throw new RemediationValidationError("timestamps must contain startedAt and completedAt ISO strings.");
-  }
-
-  if (!receipt.actors || typeof receipt.actors !== "object") {
-    throw new RemediationValidationError("actors object is required.");
-  }
-
-  if (!receipt.patch || typeof receipt.patch !== "object") {
-    throw new RemediationValidationError("patch object is required.");
-  }
-
-  if (receipt.patch.patchDiffDigest && !SHA256_HEX_REGEX.test(receipt.patch.patchDiffDigest)) {
-    throw new RemediationValidationError(`patchDiffDigest "${receipt.patch.patchDiffDigest}" is not a valid SHA-256 digest.`);
-  }
-
-  if (!receipt.jail || typeof receipt.jail !== "object") {
-    throw new RemediationValidationError("jail object is required.");
-  }
-
-  if (receipt.jail.prePatchTreeDigest && !SHA256_HEX_REGEX.test(receipt.jail.prePatchTreeDigest)) {
-    throw new RemediationValidationError(`prePatchTreeDigest "${receipt.jail.prePatchTreeDigest}" is not a valid SHA-256 digest.`);
-  }
-
-  if (receipt.jail.postPatchTreeDigest && !SHA256_HEX_REGEX.test(receipt.jail.postPatchTreeDigest)) {
-    throw new RemediationValidationError(`postPatchTreeDigest "${receipt.jail.postPatchTreeDigest}" is not a valid SHA-256 digest.`);
-  }
-
-  if (!receipt.deterministicChecks || typeof receipt.deterministicChecks !== "object") {
-    throw new RemediationValidationError("deterministicChecks object is required.");
-  }
-
-  if (receipt.deterministicChecks.postTestTreeDigest && !SHA256_HEX_REGEX.test(receipt.deterministicChecks.postTestTreeDigest)) {
-    throw new RemediationValidationError(`postTestTreeDigest "${receipt.deterministicChecks.postTestTreeDigest}" is not a valid SHA-256 digest.`);
-  }
-
-  if (!receipt.closureVerification || typeof receipt.closureVerification !== "object") {
-    throw new RemediationValidationError("closureVerification object is required.");
-  }
-
-  if (!Array.isArray(receipt.history)) {
-    throw new RemediationValidationError("history must be an array.");
-  }
-
+  if (typeof receipt.receiptId !== "string" || !receipt.receiptId.trim()) throw new RemediationValidationError("receiptId must be a non-empty string.");
+  if (typeof receipt.findingId !== "string" || !receipt.findingId.trim()) throw new RemediationValidationError("findingId must be a non-empty string.");
+  if (!VALID_REMEDIATION_STATES.has(receipt.status)) throw new RemediationValidationError(`status "${receipt.status}" is not a recognized remediation state.`);
+  if (!receipt.timestamps || !receipt.timestamps.startedAt || !receipt.timestamps.completedAt) throw new RemediationValidationError("timestamps must contain startedAt and completedAt ISO strings.");
+  if (!receipt.actors || typeof receipt.actors !== "object") throw new RemediationValidationError("actors object is required.");
+  if (!receipt.patch || typeof receipt.patch !== "object") throw new RemediationValidationError("patch object is required.");
+  if (receipt.patch.patchDiffDigest && !SHA256_HEX_REGEX.test(receipt.patch.patchDiffDigest)) throw new RemediationValidationError(`patchDiffDigest "${receipt.patch.patchDiffDigest}" is not a valid SHA-256 digest.`);
+  if (!receipt.jail || typeof receipt.jail !== "object") throw new RemediationValidationError("jail object is required.");
+  if (receipt.jail.prePatchTreeDigest && !SHA256_HEX_REGEX.test(receipt.jail.prePatchTreeDigest)) throw new RemediationValidationError(`prePatchTreeDigest "${receipt.jail.prePatchTreeDigest}" is not a valid SHA-256 digest.`);
+  if (receipt.jail.postPatchTreeDigest && !SHA256_HEX_REGEX.test(receipt.jail.postPatchTreeDigest)) throw new RemediationValidationError(`postPatchTreeDigest "${receipt.jail.postPatchTreeDigest}" is not a valid SHA-256 digest.`);
+  if (!receipt.deterministicChecks || typeof receipt.deterministicChecks !== "object") throw new RemediationValidationError("deterministicChecks object is required.");
+  if (receipt.deterministicChecks.postTestTreeDigest && !SHA256_HEX_REGEX.test(receipt.deterministicChecks.postTestTreeDigest)) throw new RemediationValidationError(`postTestTreeDigest "${receipt.deterministicChecks.postTestTreeDigest}" is not a valid SHA-256 digest.`);
+  if (!receipt.closureVerification || typeof receipt.closureVerification !== "object") throw new RemediationValidationError("closureVerification object is required.");
+  if (!Array.isArray(receipt.history)) throw new RemediationValidationError("history must be an array.");
   return true;
 }
 
@@ -1122,13 +1084,17 @@ export class ControlledRemediationSession {
     return this.status;
   }
 
-  executeInJailWorktree(repoPath, {
-    baseSha = "HEAD",
-    testRunnerFn = null,
-    testRunner = null,
-    orchestrator = "jail-orchestrator",
-    sandboxDriver = null
-  } = {}) {
+  executeInJailWorktree(repoPath, options = {}) {
+    const {
+      baseSha = "HEAD",
+      testRunnerFn = null,
+      testRunner = null,
+      orchestrator = "jail-orchestrator",
+      sandboxDriver = null,
+      pocVerification: optPocVerification = null,
+      pocConfig: optPocConfig = null,
+      pocSynthesizer: optPocSynthesizer = null
+    } = options;
     if (this.status !== REMEDIATION_STATES.PATCH_AUTHORIZED) {
       throw new RemediationTransitionError(
         this.status,
@@ -1147,13 +1113,29 @@ export class ControlledRemediationSession {
       );
     }
 
+    if (isTypedCommand) {
+      const cmd = runner.command.trim();
+      if (/[\s;&|`$><\r\n\t%^]/.test(cmd)) {
+        throw new RemediationValidationError(`testRunner command contains forbidden shell metacharacters: '${cmd}'`);
+      }
+      if (Array.isArray(runner.args)) {
+        for (const arg of runner.args) {
+          if (typeof arg !== "string" || /[;&|`$><\r\n\t\0%^]/.test(arg)) {
+            throw new RemediationValidationError(`testRunner argument contains forbidden shell metacharacters: '${arg}'`);
+          }
+        }
+      }
+    }
+
     const driver = sandboxDriver
       ? (typeof sandboxDriver === "string" ? resolveSandboxDriver(sandboxDriver) : sandboxDriver)
       : new WorktreeDriver();
 
+    const isContainer = Boolean(driver && (driver.name === "container" || driver.name === "container-pool" || driver.driverType === "container-pool"));
+
     // Container sandbox execution authority enforcement: container mode strictly requires typed command runner.
     // Arbitrary host callback functions are prohibited under container driver.
-    if (driver.name === "container" && !isTypedCommand) {
+    if (isContainer && !isTypedCommand) {
       throw new RemediationValidationError(
         "Container sandbox execution requires a typed command runner ({ command, args }) to enforce isolated container execution. Arbitrary host callback functions are prohibited under container driver."
       );
@@ -1174,35 +1156,64 @@ export class ControlledRemediationSession {
 
       let testRes;
       try {
-        if (driver.name === "container") {
+        if (isContainer) {
           // Strictly enforced container execution via jail.runInContainer
           const cmd = runner.command;
           const args = Array.isArray(runner.args) ? runner.args : [];
-          const containerRes = jail.runInContainer([cmd, ...args]);
+          const findingImage = runner.containerImage || runner.image || null;
+          const containerRes = jail.runInContainer([cmd, ...args], {
+            cwd: runner.cwd || null,
+            timeout: runner.timeout || null,
+            image: findingImage
+          });
           testRes = {
             testCommand: `${cmd} ${args.join(" ")}`.trim(),
             exitCode: containerRes.exitCode,
+            stdout: containerRes.stdout || "",
+            stderr: containerRes.stderr || "",
+            durationMs: containerRes.durationMs || 0,
             passedCount: containerRes.exitCode === 0 ? 1 : 0,
             failedCount: containerRes.exitCode === 0 ? 0 : 1,
             regressionDetected: containerRes.exitCode !== 0,
+            timedOut: Boolean(containerRes.timedOut),
             runner: "container-runner",
             executionEnvironment: "container"
           };
         } else if (isTypedCommand) {
           const cmd = runner.command;
           const args = Array.isArray(runner.args) ? runner.args : [];
+          let runnerCwd = jail.jailPath;
+          if (runner.cwd) {
+            const rawCwd = path.resolve(jail.jailPath, runner.cwd);
+            const relCwd = path.relative(jail.jailPath, rawCwd);
+            if (!relCwd.startsWith("..") && !path.isAbsolute(relCwd)) {
+              let realCwd = rawCwd;
+              let realJail = jail.jailPath;
+              try { realCwd = fs.realpathSync(rawCwd); } catch {}
+              try { realJail = fs.realpathSync(jail.jailPath); } catch {}
+              const realRel = path.relative(realJail, realCwd);
+              if (!realRel.startsWith("..") && !path.isAbsolute(realRel)) {
+                runnerCwd = rawCwd;
+              }
+            }
+          }
+          const isBatchOrCmd = process.platform === "win32" && /\.(cmd|bat)$/i.test(cmd);
           const hostRes = spawnSync(cmd, args, {
-            cwd: jail.jailPath,
+            cwd: runnerCwd,
             encoding: "utf8",
             windowsHide: true,
-            shell: process.platform === "win32"
+            shell: isBatchOrCmd,
+            timeout: runner.timeout || undefined
           });
           testRes = {
             testCommand: `${cmd} ${args.join(" ")}`.trim(),
             exitCode: typeof hostRes.status === "number" ? hostRes.status : 1,
+            stdout: typeof hostRes.stdout === "string" ? hostRes.stdout : "",
+            stderr: typeof hostRes.stderr === "string" ? hostRes.stderr : "",
             passedCount: hostRes.status === 0 ? 1 : 0,
             failedCount: hostRes.status === 0 ? 0 : 1,
             regressionDetected: hostRes.status !== 0,
+            timedOut: Boolean(hostRes.error && hostRes.error.code === "ETIMEDOUT"),
             runner: "worktree-runner",
             executionEnvironment: "host"
           };
@@ -1217,12 +1228,14 @@ export class ControlledRemediationSession {
         testRes = {
           testCommand: isTypedCommand ? `${runner.command} ${(runner.args || []).join(" ")}`.trim() : "custom-testRunnerFn",
           exitCode: 1,
+          stdout: "",
+          stderr: err.message,
           passedCount: 0,
           failedCount: 1,
           regressionDetected: true,
           error: err.message,
-          runner: driver.name === "container" ? "container-runner" : "worktree-runner",
-          executionEnvironment: driver.name === "container" ? "container" : "host"
+          runner: isContainer ? "container-runner" : "worktree-runner",
+          executionEnvironment: isContainer ? "container" : "host"
         };
       }
 
@@ -1252,10 +1265,124 @@ export class ControlledRemediationSession {
         }
       }
 
+      // Machine-enforced Vulnerability Causal Feature Verification
+      const causalConfig = (runner && typeof runner === "object" ? (runner.causalFeatures || runner.vulnerabilityCausality) : null)
+        || this.causalFeatures
+        || null;
+      let causalVerification = null;
+      let causalViolation = false;
+
+      if (causalConfig && typeof causalConfig === "object") {
+        const fullOutput = `${testRes?.stdout || ""} ${testRes?.stderr || ""}`;
+        const matchedForbidden = [];
+        const missingRequired = [];
+
+        // 1. Verify expected exit code if specified
+        if (typeof causalConfig.expectedExitCode === "number" && testRes.exitCode !== causalConfig.expectedExitCode) {
+          causalViolation = true;
+        }
+
+        // 2. Check forbidden patterns (symptoms of vulnerability reproducing or leaking)
+        if (Array.isArray(causalConfig.forbiddenPatterns)) {
+          for (const pattern of causalConfig.forbiddenPatterns) {
+            const re = typeof pattern === "string" ? new RegExp(pattern) : pattern;
+            if (re.test(fullOutput)) {
+              matchedForbidden.push(String(pattern));
+              causalViolation = true;
+            }
+          }
+        }
+
+        // 3. Check required patterns (affirmative proofs of defense / assertion execution)
+        if (Array.isArray(causalConfig.requiredPatterns)) {
+          for (const pattern of causalConfig.requiredPatterns) {
+            const re = typeof pattern === "string" ? new RegExp(pattern) : pattern;
+            if (!re.test(fullOutput)) {
+              missingRequired.push(String(pattern));
+              causalViolation = true;
+            }
+          }
+        }
+
+        causalVerification = {
+          verified: !causalViolation && testRes.exitCode === (causalConfig.expectedExitCode ?? 0),
+          matchedForbidden,
+          missingRequired,
+          expectedExitCode: causalConfig.expectedExitCode ?? 0,
+          actualExitCode: testRes.exitCode
+        };
+      }
+
+      // Phase 2: Active PoC Differential Verification & Asset Hardening
+      let pocVerification = null;
+      const pocConfig = optPocVerification || optPocConfig || options.pocVerification || options.pocConfig || this.options?.pocVerification || null;
+      let pocViolation = false;
+
+      if (pocConfig && typeof pocConfig === "object") {
+        const pocSynthesizer = optPocSynthesizer || options.pocSynthesizer || new ActivePoCSynthesizer();
+        const cwe = pocConfig.cwe || this.finding?.cwe || pocConfig.cweId;
+        if (cwe) {
+          const prePatchTarget = pocConfig.prePatch
+            || (pocConfig.prePatchFunction || pocConfig.prePatchCode)
+            || path.resolve(repoPath, pocConfig.targetFile || this.targetFiles[0] || "");
+          const postPatchTarget = pocConfig.postPatch
+            || (pocConfig.postPatchFunction || pocConfig.postPatchCode)
+            || path.resolve(jail.jailPath, pocConfig.targetFile || this.targetFiles[0] || "");
+
+          const harnessSpec = {
+            cwe,
+            targetModule: typeof postPatchTarget === "string" ? postPatchTarget : undefined,
+            targetFunction: pocConfig.targetFunction || undefined,
+            payload: pocConfig.payload || undefined,
+            metadata: { findingId: this.findingId, ...(pocConfig.metadata || {}) }
+          };
+          const harness = pocSynthesizer.synthesize(harnessSpec);
+
+          let diffReceipt = null;
+          try {
+            diffReceipt = pocSynthesizer.verifyDifferentialSync({
+              harness,
+              prePatch: prePatchTarget,
+              postPatch: postPatchTarget,
+              options: pocConfig.options || {}
+            });
+          } catch (pocErr) {
+            diffReceipt = {
+              status: VERIFICATION_STATUS.REPRODUCTION_FAILED,
+              verified: false,
+              reason: `PoC execution error: ${pocErr.message}`,
+              digest: null,
+              error: pocErr.message
+            };
+          }
+
+          // Asset Hardening: Write permanent regression test file if requested
+          let hardenedFile = null;
+          if (pocConfig.hardenRegressionPath && diffReceipt?.verified) {
+            const hardenDest = path.isAbsolute(pocConfig.hardenRegressionPath)
+              ? pocConfig.hardenRegressionPath
+              : path.resolve(jail.jailPath, pocConfig.hardenRegressionPath);
+            hardenedFile = pocSynthesizer.writeRegressionTestFile(harness, hardenDest, {
+              testFramework: pocConfig.testFramework,
+              advisoryId: pocConfig.advisoryId || this.findingId
+            });
+          }
+
+          pocVerification = {
+            ...diffReceipt,
+            hardenedFile: hardenedFile?.filePath || null
+          };
+
+          if (pocConfig.required && (!diffReceipt || !diffReceipt.verified)) {
+            pocViolation = true;
+          }
+        }
+      }
+
       const exitCode = typeof testRes?.exitCode === "number" ? testRes.exitCode : (testRes ? 0 : 1);
       const passedCount = typeof testRes?.passedCount === "number" ? testRes.passedCount : (exitCode === 0 ? 1 : 0);
       const failedCount = typeof testRes?.failedCount === "number" ? testRes.failedCount : (exitCode === 0 ? 0 : 1);
-      const regressionDetected = exitCode !== 0 || failedCount > 0 || dirtyLeakDetected || Boolean(testRes?.regressionDetected);
+      const regressionDetected = exitCode !== 0 || failedCount > 0 || dirtyLeakDetected || causalViolation || pocViolation || Boolean(testRes?.regressionDetected);
 
       const checkResult = {
         executed: true,
@@ -1264,11 +1391,16 @@ export class ControlledRemediationSession {
         passedCount,
         failedCount,
         regressionDetected,
+        timedOut: Boolean(testRes?.timedOut),
         dirtyLeakDetected,
         dirtyLeakFile,
         postTestTreeDigest,
-        runner: testRes?.runner || (driver.name === "container" ? "container-runner" : "worktree-runner"),
-        executionEnvironment: testRes?.executionEnvironment || (driver.name === "container" ? "container" : "host")
+        stdout: testRes?.stdout ? String(testRes.stdout).slice(0, 4096) : "",
+        stderr: testRes?.stderr ? String(testRes.stderr).slice(0, 4096) : "",
+        causalVerification,
+        pocVerification,
+        runner: testRes?.runner || (isContainer ? "container-runner" : "worktree-runner"),
+        executionEnvironment: testRes?.executionEnvironment || (isContainer ? "container" : "host")
       };
 
       this.recordDeterministicChecks(checkResult);
@@ -1297,11 +1429,14 @@ export class ControlledRemediationSession {
       passedCount,
       failedCount,
       regressionDetected,
+      timedOut: Boolean(checks.timedOut),
       dirtyLeakDetected: Boolean(checks.dirtyLeakDetected),
       dirtyLeakFile: checks.dirtyLeakFile || null,
       postTestTreeDigest: checks.postTestTreeDigest || null,
       runner: checks.runner || "test-runner",
-      executionEnvironment: checks.executionEnvironment || (this.jail?.driver === "container" ? "container" : "host")
+      executionEnvironment: checks.executionEnvironment || (this.jail?.driver === "container" ? "container" : "host"),
+      causalVerification: checks.causalVerification || null,
+      pocVerification: checks.pocVerification || null
     };
 
     const runner = checks.runner || "test-runner";

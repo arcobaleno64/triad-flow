@@ -22,7 +22,11 @@ import {
 } from "../scripts/dogfood-review.mjs";
 import { CliReviewAdapter } from "../src/adapters/cli-transport.mjs";
 import { EXECUTION_STATUS } from "../src/adapters/provider-contract.mjs";
-import { CliVerifierAdapter } from "../src/core/independent-verifier.mjs";
+import { CliVerifierAdapter, createMockVerifierAdapter } from "../src/core/independent-verifier.mjs";
+import { ContainerDriver } from "../src/core/sandbox-driver.mjs";
+import { ControlledRemediationSession } from "../src/core/controlled-remediation.mjs";
+import { MockProviderSandbox } from "../src/adapters/mock-provider-sandbox.mjs";
+import { BatchRemediationSession } from "../src/core/batch-remediation.mjs";
 
 test("Dogfood Contract 1: parseArgs correctly parses flags", () => {
   const def = parseArgs([]);
@@ -609,11 +613,11 @@ test("RB1-E: Injected model does not falsely appear as canonical names because o
 const mockChangeSetWithFindings = {
   ok: true,
   schemaVersion: "1.0.0",
-  repository: "test",
+  repository: { name: "test", root: process.cwd() },
   totalFiles: 1,
   totalAdditions: 10,
   totalDeletions: 2,
-  files: [{ path: "src/index.js", additions: 10, deletions: 2, riskTier: 2 }],
+  files: [{ path: "package.json", additions: 10, deletions: 2, riskTier: 2 }],
   diffHunks: "+ const a = 1;"
 };
 
@@ -629,14 +633,14 @@ const makeFindingReviewAdapters = () => {
           {
             title: "Command Injection in ExecHandler",
             severity: "critical",
-            file: "src/index.js",
+            file: "package.json",
             line_start: 1,
             line_end: 1,
             recommendation: "Sanitize arguments",
             evidenceSnippet: "const a = 1;"
           }
         ],
-        coverage: { coveredFiles: ["src/index.js"], omittedFiles: [] }
+        coverage: { coveredFiles: ["package.json"], omittedFiles: [] }
       })
     })
   });
@@ -893,8 +897,87 @@ test("RB2-D: Verifier execution error results in verificationRecord.ok === false
   }
 });
 
-test("RB2-E: Zero consensus findings means verificationRecord === null and preserves previous executionComplete semantics", async () => {
+test("RB2-E: Zero consensus findings triggers Clean Challenge verification and preserves executionComplete semantics", async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "tf-test-rb2-e-"));
+  const tmpOut = path.join(tmpDir, "dogfood-run.json");
+
+  const cleanReviewAdapters = {
+    agy: new CliReviewAdapter({
+      command: "agy",
+      providerName: "agy",
+      family: "google",
+      modelName: "gemini-3.8-flash",
+      execFn: async () => ({
+        stdout: JSON.stringify({
+          findings: [],
+          coverage: { coveredFiles: ["package.json"], omittedFiles: [] }
+        })
+      })
+    }),
+    claude: new CliReviewAdapter({
+      command: "claude",
+      providerName: "claude",
+      family: "anthropic",
+      modelName: "claude-5.5-sonnet",
+      execFn: async () => ({
+        stdout: JSON.stringify({
+          findings: [],
+          coverage: { coveredFiles: ["package.json"], omittedFiles: [] }
+        })
+      })
+    }),
+    codex: new CliReviewAdapter({
+      command: "codex",
+      providerName: "codex",
+      family: "openai",
+      modelName: "gpt-6.1-sol",
+      execFn: async () => ({
+        stdout: JSON.stringify({
+          findings: [],
+          coverage: { coveredFiles: ["package.json"], omittedFiles: [] }
+        })
+      })
+    })
+  };
+
+  try {
+    const report = await runDogfoodReview({
+      mock: false,
+      changeSet: {
+        ok: true,
+        schemaVersion: "1.0.0",
+        repository: { name: "test", root: process.cwd() },
+        totalFiles: 1,
+        totalAdditions: 2,
+        totalDeletions: 1,
+        files: [{ path: "package.json", additions: 2, deletions: 1, riskTier: 2 }],
+        diffHunks: "+ const a = 1;"
+      },
+      reviewAdapters: cleanReviewAdapters,
+      verifierAdapter: createMockVerifierAdapter("claude", { overallStatus: "CLEAN" }),
+      out: tmpOut,
+      log: false
+    });
+
+    assert.equal(report.consensus.totalFindings, 0);
+    assert.ok(report.verificationRecord !== null, "Clean Challenge verificationRecord must be populated when findings === 0");
+    assert.equal(report.verificationRecord.ok, true);
+    assert.equal(report.verificationRecord.verificationMode, "clean_challenge");
+    assert.equal(report.telemetryMetrics.cleanChallengeAttempted, true);
+    assert.equal(report.telemetryMetrics.cleanChallengeStatus, "SUCCESS");
+    assert.ok(typeof report.telemetryMetrics.cleanChallengeDurationMs === "number");
+    assert.equal(report.advisoryGate.decision, "approve");
+    assert.equal(report.consensus.quorumReached, true);
+    assert.equal(report.telemetryMetrics.executionComplete, true, "Clean review with quorum must complete successfully");
+    assert.ok(report.runContext);
+    assert.equal(typeof report.runContext.contentDigest, "string");
+  } finally {
+    try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch {}
+  }
+});
+
+test("RB2-F: Passing cleanChallenge: false explicitly bypasses Clean Challenge verification", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "tf-test-rb2-f-"));
   const tmpOut = path.join(tmpDir, "dogfood-run.json");
 
   const cleanReviewAdapters = {
@@ -939,6 +1022,7 @@ test("RB2-E: Zero consensus findings means verificationRecord === null and prese
   try {
     const report = await runDogfoodReview({
       mock: false,
+      cleanChallenge: false,
       changeSet: {
         ok: true,
         schemaVersion: "1.0.0",
@@ -955,9 +1039,10 @@ test("RB2-E: Zero consensus findings means verificationRecord === null and prese
     });
 
     assert.equal(report.consensus.totalFindings, 0);
-    assert.equal(report.verificationRecord, null, "No verification attempted when findings === 0");
-    assert.equal(report.consensus.quorumReached, true);
-    assert.equal(report.telemetryMetrics.executionComplete, true, "Clean review with quorum must complete successfully");
+    assert.equal(report.verificationRecord, null, "No verification attempted when cleanChallenge: false");
+    assert.equal(report.telemetryMetrics.cleanChallengeAttempted, false);
+    assert.equal(report.telemetryMetrics.cleanChallengeStatus, "SKIPPED");
+    assert.equal(report.telemetryMetrics.cleanChallengeDurationMs, 0);
   } finally {
     try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch {}
   }
@@ -1000,6 +1085,7 @@ test("Observation producer authority: runStartedAt precedes every reviewer invoc
         claude: makeAdapter("claude", "anthropic", "claude-5.5-sonnet"),
         codex: makeAdapter("codex", "openai", "gpt-6.1-sol")
       },
+      verifierAdapter: createMockVerifierAdapter("claude"),
       out: tmpOut,
       log: false
     });
@@ -1065,6 +1151,7 @@ test("Observation producer authority: genuine staged fallback is preserved expli
         claude: clean("claude", "anthropic", "claude-5.5-sonnet"),
         codex: clean("codex", "openai", "gpt-6.1-sol")
       },
+      verifierAdapter: createMockVerifierAdapter("claude"),
       out: tmpOut,
       log: false
     });
@@ -1137,6 +1224,7 @@ test("Observation producer authority: report commit matches the actually reviewe
         claude: clean("claude", "anthropic", "claude-5.5-sonnet"),
         codex: clean("codex", "openai", "gpt-6.1-sol")
       },
+      verifierAdapter: createMockVerifierAdapter("claude"),
       out: tmpOut,
       log: false
     });
@@ -1220,6 +1308,7 @@ test("Observation producer authority: staged chunk timeout contributes to review
         claude: clean("claude", "anthropic", "claude-5.5-sonnet"),
         codex: clean("codex", "openai", "gpt-6.1-sol")
       },
+      verifierAdapter: createMockVerifierAdapter("claude"),
       out: tmpOut,
       log: false
     });
@@ -1235,4 +1324,233 @@ test("Observation producer authority: staged chunk timeout contributes to review
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test("G5-P2-03: runDogfoodReview dynamically derives Clean Challenge verifier identity and actualModel from active verifierAdapter", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "tf-dogfood-g5-p2-03-"));
+  const tmpOut = path.join(tmpDir, "dogfood-run.json");
+
+  try {
+    // 1. Injected custom verifier with explicit actualModel
+    const customCodexAdapter = {
+      providerName: "codex",
+      modelName: "codex-preview-2026",
+      actualModel: { value: "codex-preview-2026", source: "reported" },
+      executeVerification: async () => ({
+        ok: true,
+        overallStatus: "CLEAN",
+        findings: [],
+        omissions: [],
+        actualModel: { value: "codex-preview-2026", source: "reported" }
+      })
+    };
+
+    const reportCodex = await runDogfoodReview({
+      mock: true,
+      verifierAdapter: customCodexAdapter,
+      out: tmpOut,
+      log: false
+    });
+
+    assert.ok(reportCodex.verificationRecord);
+    assert.equal(reportCodex.verificationRecord.verifier.providerName, "codex");
+    assert.equal(reportCodex.verificationRecord.verifier.modelName, "codex-preview-2026");
+    assert.equal(reportCodex.verificationRecord.verifier.actualModel.value, "codex-preview-2026");
+    assert.notEqual(reportCodex.verificationRecord.verifier.actualModel.value.includes("claude"), true, "Must not be polluted with claude identity");
+
+    // 2. Injected generic mock verifier adapter (e.g. createMockVerifierAdapter('agy'))
+    const mockAgyAdapter = createMockVerifierAdapter("agy");
+    const reportAgy = await runDogfoodReview({
+      mock: true,
+      verifierAdapter: mockAgyAdapter,
+      out: tmpOut,
+      log: false
+    });
+
+    assert.ok(reportAgy.verificationRecord);
+    assert.equal(reportAgy.verificationRecord.verifier.providerName, "agy");
+    assert.equal(reportAgy.verificationRecord.verifier.modelName, "agy-mock");
+    assert.equal(reportAgy.verificationRecord.verifier.actualModel.value, "agy-mock-v1");
+    assert.notEqual(reportAgy.verificationRecord.verifier.actualModel.value.includes("claude"), true, "Must not be polluted with claude identity");
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("Dogfood Contract 30: Case-insensitive / normalized path matching for sentry file coverage prevents false INSUFFICIENT_PRODUCER_COVERAGE", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "tf-test-coverage-norm-"));
+  const tmpOut = path.join(tmpDir, "dogfood-run.json");
+  const headSha = getCurrentCommitSha();
+
+  try {
+    const report = await runDogfoodReview({
+      mock: true,
+      changeSet: {
+        ok: true,
+        schemaVersion: "1.0.0",
+        scopeMode: "working-tree",
+        repository: {
+          name: "arcobaleno64/triad-flow",
+          root: process.cwd(),
+          hasHead: true,
+          headSha,
+          commitSha: headSha
+        },
+        files: [
+          { path: "CHANGELOG.md", additions: 5, deletions: 0, binary: false }
+        ],
+        diffHunks: "diff --git a/CHANGELOG.md b/CHANGELOG.md\n+## [2.11.0]\n",
+        contentDigest: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        totalAdditions: 5,
+        totalDeletions: 0
+      },
+      out: tmpOut,
+      log: false
+    });
+
+    assert.equal(report.gate.decision, "approve");
+    assert.equal(report.isExecutionComplete, true);
+    assert.equal(report.verificationRecord?.overallStatus, "CLEAN");
+    const gap = (report.verificationRecord?.contextGaps || []).find(g => g.code === "INSUFFICIENT_PRODUCER_COVERAGE");
+    assert.equal(gap, undefined, "Must not report false-positive INSUFFICIENT_PRODUCER_COVERAGE for uppercase files");
+    assert.notEqual(report.gate.reason?.includes("INSUFFICIENT_PRODUCER_COVERAGE"), true);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("Dogfood Contract 31: Remediation of dogfood live scan findings (containment, container cleanup, auth non-interference)", async () => {
+  // 1. Verification of auth pattern non-interference when stderr echoes prompt diff containing auth error strings
+  const adapter = new CliReviewAdapter({
+    command: "codex-test",
+    execFn: async () => ({
+      code: 0,
+      stdout: JSON.stringify({
+        findings: [],
+        coverage: { coveredFiles: ["src/core/sandbox-driver.mjs"], omittedFiles: [] }
+      }),
+      stderr: "Reading prompt from stdin... \n+ agy: Error: You are not logged into Antigravity\n"
+    })
+  });
+
+  const res = await adapter.executeReview({
+    runId: "dogfood-contract31-auth",
+    role: "codex",
+    policyId: "SINGLE_SENTRY",
+    changeSet: {
+      schemaVersion: "1.0.0",
+      files: [{ path: "src/core/sandbox-driver.mjs" }],
+      contentDigest: "1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef"
+    }
+  });
+
+  assert.equal(res.ok, true);
+  assert.equal(res.executionStatus, EXECUTION_STATUS.EMPTY);
+  assert.notEqual(res.executionStatus, EXECUTION_STATUS.AUTH_FAILURE, "Valid JSON report must not be overridden by echoed stderr auth strings");
+
+  // 2. Verification of container cleanup on execution timeout
+  const cleanedContainers = [];
+  const timeoutDriver = new ContainerDriver({
+    containerRuntime: "docker",
+    execFn: (cmd, args) => {
+      if (args[0] === "rm" && args[1] === "-f") {
+        cleanedContainers.push(args[2]);
+        return { status: 0, stdout: args[2], stderr: "" };
+      }
+      const err = new Error("Execution timed out");
+      err.code = "ETIMEDOUT";
+      return { status: null, error: err, stdout: "", stderr: "" };
+    },
+    timeout: 1000
+  });
+
+  const containerRes = timeoutDriver.executeInContainer("/repo", "/jail", ["npm", "test"]);
+  assert.equal(containerRes.timedOut, true);
+  assert.equal(containerRes.status, 124);
+  assert.equal(cleanedContainers.length, 1, "Must forcibly invoke docker rm -f on execution timeout");
+  assert.match(cleanedContainers[0], /^tf-jail-/, "Must clean up the specifically named container");
+});
+
+test("Dogfood Contract 32: Remediation of Codex HIGH findings (custom baseDir deletion prevention, prototype pollution, testRunner shell injection)", () => {
+  // 1. Custom baseDir deletion prevention in MockProviderSandbox
+  const customBaseDir = fs.mkdtempSync(path.join(os.tmpdir(), "tf-custom-caller-dir-"));
+  const keepFile = path.join(customBaseDir, "caller-keep.txt");
+  fs.writeFileSync(keepFile, "keep me safe", "utf8");
+
+  const sandbox = new MockProviderSandbox({ baseDir: customBaseDir });
+  sandbox.init();
+
+  assert.ok(fs.existsSync(sandbox.binDir), "Sandbox binDir must exist");
+  assert.ok(fs.existsSync(sandbox.stateFile), "Sandbox stateFile must exist");
+
+  sandbox.cleanup();
+
+  assert.ok(fs.existsSync(customBaseDir), "Caller custom baseDir must NOT be deleted by cleanup");
+  assert.ok(fs.existsSync(keepFile), "Files in caller baseDir must be preserved");
+  assert.ok(!fs.existsSync(sandbox.stateFile), "Sandbox stateFile must be cleaned up");
+
+  try { fs.rmSync(customBaseDir, { recursive: true, force: true }); } catch {}
+
+  // 2. Prototype pollution prevention in MockProviderSandbox
+  const autoSandbox = new MockProviderSandbox();
+  autoSandbox.init();
+  try {
+    assert.throws(
+      () => autoSandbox.setScenario("__proto__", "malformed_output"),
+      /Invalid or dangerous provider name/
+    );
+    assert.throws(
+      () => autoSandbox.setSequence("constructor", ["clean_pass"]),
+      /Invalid or dangerous provider name/
+    );
+    assert.throws(
+      () => autoSandbox.setCustomPayload("prototype", { evil: true }),
+      /Invalid or dangerous provider name/
+    );
+  } finally {
+    autoSandbox.cleanup();
+  }
+
+  // 3. Command and argument shell injection prevention in BatchRemediationSession
+  assert.throws(
+    () => new BatchRemediationSession("BATCH-001", [
+      {
+        id: "FINDING-EVIL-ARG",
+        targetFiles: ["src/index.js"],
+        testRunner: {
+          command: "node",
+          args: ["test.js", "& calc.exe"]
+        }
+      }
+    ]),
+    /forbidden shell metacharacters/
+  );
+
+  assert.throws(
+    () => new BatchRemediationSession("BATCH-002", [
+      {
+        id: "FINDING-EVIL-PIPE",
+        targetFiles: ["src/index.js"],
+        testRunner: {
+          command: "node",
+          args: ["test.js", "| powershell -c echo pwned"]
+        }
+      }
+    ]),
+    /forbidden shell metacharacters/
+  );
+
+  assert.throws(
+    () => new BatchRemediationSession("BATCH-003", [
+      {
+        id: "FINDING-EVIL-CMD",
+        targetFiles: ["src/index.js"],
+        testRunner: {
+          command: "node; rm -rf /",
+          args: ["test.js"]
+        }
+      }
+    ]),
+    /forbidden shell metacharacters/
+  );
 });

@@ -587,6 +587,117 @@ test("Security: verifyManifestBundle rejects artifact filenames with path traver
   }
 });
 
+test("Security: verifyManifestBundle rejects artifact accessed through symlinked parent directory escaping bundle (CWE-59)", () => {
+  const rootTmp = fs.mkdtempSync(path.join(os.tmpdir(), "triad-symlink-dir-"));
+  try {
+    const bundleDir = path.join(rootTmp, "bundle");
+    const outsideDir = path.join(rootTmp, "outside");
+    fs.mkdirSync(bundleDir, { recursive: true });
+    fs.mkdirSync(outsideDir, { recursive: true });
+
+    const { resultsData, receiptData } = createTestFixtures();
+    generateManifestBundle({ targetDir: bundleDir, resultsData, receiptData });
+
+    const secretFile = path.join(outsideDir, "secret.txt");
+    fs.writeFileSync(secretFile, "sensitive-outside-content\n", "utf8");
+    const secretDigest = computeDigest(fs.readFileSync(secretFile));
+
+    const dirLinkType = process.platform === "win32" ? "junction" : "dir";
+    fs.symlinkSync(outsideDir, path.join(bundleDir, "escaped-dir"), dirLinkType);
+
+    const manifestFile = path.join(bundleDir, "artifact-manifest.json");
+    const manifest = JSON.parse(fs.readFileSync(manifestFile, "utf8"));
+    manifest.artifacts["escaped-dir/secret.txt"] = secretDigest;
+    fs.writeFileSync(manifestFile, JSON.stringify(manifest, null, 2), "utf8");
+
+    const verification = verifyManifestBundle({ targetDir: bundleDir });
+    assert.equal(verification.valid, false);
+    assert.ok(verification.errors.some(e => e.includes("Prohibited path escape outside bundle directory")));
+  } finally {
+    fs.rmSync(rootTmp, { recursive: true, force: true });
+  }
+});
+
+test("Security: verifyManifestBundle rejects direct symbolic link artifact files (CWE-59)", (t) => {
+  const rootTmp = fs.mkdtempSync(path.join(os.tmpdir(), "triad-symlink-file-"));
+  try {
+    const bundleDir = path.join(rootTmp, "bundle");
+    const outsideDir = path.join(rootTmp, "outside");
+    fs.mkdirSync(bundleDir, { recursive: true });
+    fs.mkdirSync(outsideDir, { recursive: true });
+
+    const { resultsData, receiptData } = createTestFixtures();
+    generateManifestBundle({ targetDir: bundleDir, resultsData, receiptData });
+
+    const outsideFile = path.join(outsideDir, "outside-artifact.json");
+    fs.writeFileSync(outsideFile, "{\"external\":true}\n", "utf8");
+    const outsideDigest = computeDigest(fs.readFileSync(outsideFile));
+
+    const linkedArtifact = path.join(bundleDir, "linked-artifact.json");
+    try {
+      fs.symlinkSync(outsideFile, linkedArtifact, "file");
+    } catch (err) {
+      if (err.code === "EPERM" || err.code === "EACCES") {
+        t.skip("File symlink creation requires elevated privileges in this environment");
+        return;
+      }
+      throw err;
+    }
+
+    const manifestFile = path.join(bundleDir, "artifact-manifest.json");
+    const manifest = JSON.parse(fs.readFileSync(manifestFile, "utf8"));
+    manifest.artifacts["linked-artifact.json"] = outsideDigest;
+    fs.writeFileSync(manifestFile, JSON.stringify(manifest, null, 2), "utf8");
+
+    const verification = verifyManifestBundle({ targetDir: bundleDir });
+    assert.equal(verification.valid, false);
+    assert.ok(verification.errors.some(e => e.includes("Prohibited symbolic link in artifact filename")));
+  } finally {
+    fs.rmSync(rootTmp, { recursive: true, force: true });
+  }
+});
+
+test("Security: verifyManifestBundle rejects symbolic link audit-receipt.json and summary.md (CWE-59)", (t) => {
+  const rootTmp = fs.mkdtempSync(path.join(os.tmpdir(), "triad-symlink-meta-"));
+  try {
+    const bundleDir = path.join(rootTmp, "bundle");
+    const outsideDir = path.join(rootTmp, "outside");
+    fs.mkdirSync(bundleDir, { recursive: true });
+    fs.mkdirSync(outsideDir, { recursive: true });
+
+    const { resultsData, receiptData } = createTestFixtures();
+    generateManifestBundle({ targetDir: bundleDir, resultsData, receiptData });
+
+    const bundleReceipt = path.join(bundleDir, DEFAULT_ARTIFACT_NAMES.RECEIPT);
+    const bundleSummary = path.join(bundleDir, DEFAULT_ARTIFACT_NAMES.SUMMARY);
+    const outsideReceipt = path.join(outsideDir, DEFAULT_ARTIFACT_NAMES.RECEIPT);
+    const outsideSummary = path.join(outsideDir, DEFAULT_ARTIFACT_NAMES.SUMMARY);
+
+    fs.copyFileSync(bundleReceipt, outsideReceipt);
+    fs.copyFileSync(bundleSummary, outsideSummary);
+    fs.unlinkSync(bundleReceipt);
+    fs.unlinkSync(bundleSummary);
+
+    try {
+      fs.symlinkSync(outsideReceipt, bundleReceipt, "file");
+      fs.symlinkSync(outsideSummary, bundleSummary, "file");
+    } catch (err) {
+      if (err.code === "EPERM" || err.code === "EACCES") {
+        t.skip("File symlink creation requires elevated privileges in this environment");
+        return;
+      }
+      throw err;
+    }
+
+    const verification = verifyManifestBundle({ targetDir: bundleDir });
+    assert.equal(verification.valid, false);
+    assert.ok(verification.errors.some(e => e.includes("Prohibited symbolic link for audit-receipt.json")));
+    assert.ok(verification.errors.some(e => e.includes("Prohibited symbolic link for summary.md")));
+  } finally {
+    fs.rmSync(rootTmp, { recursive: true, force: true });
+  }
+});
+
 test("Manifest Bundle Generator: respects caller custom metadata override", () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "triad-custom-meta-"));
   try {
